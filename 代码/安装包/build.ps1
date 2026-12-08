@@ -9,6 +9,15 @@
 $ErrorActionPreference = 'Stop'
 $code = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $project = Split-Path -Parent $code
+$version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
+$releaseDate = [datetime]::MinValue
+if ($version -notmatch '^(?<date>[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?)\.(?<revision>[1-9][0-9]{0,4})$' -or
+    [int] $Matches.revision -gt [uint16]::MaxValue -or
+    -not [datetime]::TryParseExact($Matches.date, 'yyyy.M.d', [cultureinfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref] $releaseDate)) {
+    throw 'VERSION 必须使用有效的「年.月.日.序号」，序号为 1 到 65535。'
+}
+$packageBaseName = "崩坏3日常清理-Setup-v$version"
 $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
     Where-Object { $_.Name -match '^\d{2} ' } | Sort-Object Name
@@ -25,10 +34,30 @@ $release = Join-Path $project '发布'
 $icon = Join-Path $code '资源/程序图标.ico'
 New-Item -ItemType Directory -Path $setup, $release -Force | Out-Null
 
+$versionFile = Join-Path $buildRootPath 'version-info.txt'
+$versionTuple = $version.Replace('.', ', ')
+[IO.File]::WriteAllText($versionFile, @"
+VSVersionInfo(
+    ffi=FixedFileInfo(filevers=($versionTuple), prodvers=($versionTuple),
+                      mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)),
+    kids=[
+        StringFileInfo([StringTable('080404B0', [
+            StringStruct('FileDescription', '崩坏3日常清理'),
+            StringStruct('FileVersion', '$version'),
+            StringStruct('OriginalFilename', 'BH3Daily.exe'),
+            StringStruct('ProductName', '崩坏3日常清理'),
+            StringStruct('ProductVersion', '$version'),
+        ])]),
+        VarFileInfo([VarStruct('Translation', [0x0804, 1200])]),
+    ],
+)
+"@)
+
 $bundle = @(
     '-B', '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed', '--uac-admin', '--noupx', '--log-level', 'WARN',
     '--name', 'BH3Daily', '--distpath', $dist, '--workpath', (Join-Path $buildRootPath 'work'),
     '--specpath', $buildRootPath, '--paths', (Join-Path $code '.gui-deps'), '--icon', $icon,
+    '--version-file', $versionFile,
     '--add-data', "${icon}:资源",
     '--add-data', "$(Join-Path $code 'bh3/desktop/qt_theme.qss'):bh3/desktop"
 )
@@ -70,10 +99,27 @@ $packagedFrames = Join-Path $application '_internal/标记图片'
 & $Python -B -X utf8 (Join-Path $code 'main.py') --check-frames --frames $packagedFrames
 if ($LASTEXITCODE -ne 0) { throw "打包版关键帧检查失败，退出码 $LASTEXITCODE。" }
 
-& $Compiler '/Q' "/DAppFiles=$application" "/O$setup" (Join-Path $PSScriptRoot '安装配置.iss')
+& $Compiler '/Q' "/DAppFiles=$application" "/DReleaseVersion=$version" "/O$setup" "/F$packageBaseName" `
+    (Join-Path $PSScriptRoot '安装配置.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup 失败，退出码 $LASTEXITCODE。" }
-$packageName = '崩坏3日常清理-Setup.exe'
-$pending = Join-Path $release ($packageName + '.pending')
-Copy-Item -LiteralPath (Join-Path $setup $packageName) -Destination $pending
-Move-Item -LiteralPath $pending -Destination (Join-Path $release $packageName) -Force
-Get-Item -LiteralPath (Join-Path $release $packageName)
+
+$packageName = "$packageBaseName.exe"
+$packageSource = Join-Path $setup $packageName
+foreach ($executable in (Get-Item -LiteralPath $exe, $packageSource)) {
+    $info = $executable.VersionInfo
+    if (([string] $info.FileVersion).Trim() -ne $version -or ([string] $info.ProductVersion).Trim() -ne $version) {
+        throw "$($executable.Name) 的文件版本或产品版本与 VERSION 不一致。"
+    }
+}
+
+$destination = Join-Path $release $packageName
+$pending = Join-Path $release "$packageBaseName.$([guid]::NewGuid().ToString('N')).pending"
+try {
+    Copy-Item -LiteralPath $packageSource -Destination $pending
+    Move-Item -LiteralPath $pending -Destination $destination -Force
+} finally {
+    if (Test-Path -LiteralPath $pending) {
+        Remove-Item -LiteralPath $pending
+    }
+}
+Get-Item -LiteralPath $destination

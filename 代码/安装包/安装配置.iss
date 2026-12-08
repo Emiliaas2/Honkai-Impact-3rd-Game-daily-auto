@@ -1,11 +1,14 @@
 ﻿#ifndef AppFiles
   #error 请通过 build.ps1 指定待打包目录
 #endif
+#ifndef ReleaseVersion
+  #error 请通过 build.ps1 从 VERSION 读取发布版本
+#endif
 
 [Setup]
 AppId={{CE461AFD-21A9-4CBD-A567-6DF57A94A55E}
 AppName=崩坏3日常清理
-AppVersion=2026.12.8.2
+AppVersion={#ReleaseVersion}
 DefaultDirName={localappdata}\Programs\BH3Daily
 DefaultGroupName=崩坏3日常清理
 DisableProgramGroupPage=yes
@@ -15,7 +18,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
-OutputBaseFilename=崩坏3日常清理-Setup
+VersionInfoVersion={#ReleaseVersion}
+VersionInfoProductVersion={#ReleaseVersion}
+VersionInfoProductTextVersion={#ReleaseVersion}
 SetupIconFile=..\资源\程序图标.ico
 UninstallDisplayIcon={app}\BH3Daily.exe
 
