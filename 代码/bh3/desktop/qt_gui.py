@@ -80,6 +80,13 @@ class ThemeButton(QPushButton):
         super().mousePressEvent(event)
 
 
+class OverlayCheckBox(QCheckBox):
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.hasFocus():
+            self.clearFocus()
+        super().mousePressEvent(event)
+
+
 class Screenshot(QLabel):
     def __init__(self):
         super().__init__()
@@ -146,11 +153,13 @@ class DailyWindow(QMainWindow):
         self.total_steps = 0
         self.checks = {}
         try:
-            self.theme = "light" if read_settings(self.settings_file).get("theme") == "light" else "dark"
+            settings = read_settings(self.settings_file)
         except (OSError, ValueError):
-            self.theme = "dark"
+            settings = {}
+        self.theme = "light" if settings.get("theme") == "light" else "dark"
+        self.overlay_blocked = False
         self.overlay = GameLogOverlay(apply_theme(QApplication.instance(), self.theme))
-        self.build()
+        self.build(show_game_log=settings.get("show_game_log") is not False)
         try:
             self.saved_presets = load_presets(self.presets_file)
         except (OSError, ValueError) as error:
@@ -170,7 +179,7 @@ class DailyWindow(QMainWindow):
         self.timer.timeout.connect(self.sync_overlay)
         self.timer.start()
 
-    def build(self):
+    def build(self, *, show_game_log):
         root = QWidget()
         root.setObjectName("app")
         self.setCentralWidget(root)
@@ -192,9 +201,12 @@ class DailyWindow(QMainWindow):
         heading.addWidget(self.game_location)
         header.addLayout(heading)
         header.addStretch()
-        self.overlay_check = QCheckBox("游戏内显示日志")
+        self.overlay_check = OverlayCheckBox("游戏内显示日志")
+        self.overlay_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.overlay_check.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.overlay_check.setChecked(show_game_log)
         self.overlay_check.setToolTip("在游戏左下角显示当前任务和最新状态")
-        self.overlay_check.toggled.connect(self.sync_overlay)
+        self.overlay_check.clicked.connect(self.toggle_game_log)
         header.addWidget(self.overlay_check, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.theme_button = ThemeButton(self.theme_button_text())
         self.theme_button.clicked.connect(self.toggle_theme)
@@ -523,6 +535,14 @@ class DailyWindow(QMainWindow):
         except (OSError, ValueError) as error:
             self.logs.appendPlainText(f"主题已切换，保存主题失败。{error}")
 
+    def toggle_game_log(self, enabled):
+        self.overlay_blocked = False
+        try:
+            save_setting(self.settings_file, "show_game_log", enabled)
+        except (OSError, ValueError) as error:
+            self.logs.appendPlainText(f"无法保存游戏内日志设置。{error}")
+        self.sync_overlay()
+
     def open_game_path(self):
         if self.worker is not None:
             return
@@ -561,6 +581,7 @@ class DailyWindow(QMainWindow):
         if self.worker is not None or (not keys and mode != "replay"):
             return
         self.mode = mode
+        self.overlay_blocked = False
         self.overlay.reset()
         self.total_steps = 1 if mode in ("preview", "replay") else len(keys)
         self.trace = None
@@ -711,11 +732,14 @@ class DailyWindow(QMainWindow):
         if not self.overlay_check.isChecked() or self.mode not in {"run", "debug"}:
             self.overlay.hide()
             return
+        if self.overlay_blocked:
+            return
         try:
             self.overlay.sync()
         except RuntimeError as error:
-            self.overlay_check.setChecked(False)
-            self.logs.appendPlainText(f"已关闭游戏内日志。{error}")
+            self.overlay_blocked = True
+            self.overlay.hide()
+            self.logs.appendPlainText(f"本轮无法显示游戏内日志。{error}")
 
     def poll(self):
         if self.worker is None:
