@@ -1,0 +1,218 @@
+QWidget {
+    color: #e8ecfa;
+    font-family: "Microsoft YaHei UI";
+}
+QMainWindow, QWidget#app, QDialog#gamePathDialog {
+    background: #101320;
+}
+QLabel {
+    background: transparent;
+}
+QLabel#title {
+    font-size: 29px;
+    font-weight: 700;
+    color: #f5f5ff;
+}
+QLabel#section {
+    font-size: 16px;
+    font-weight: 700;
+}
+QLabel#groupTitle {
+    font-size: 14px;
+    font-weight: 700;
+    color: #c9beff;
+    padding-bottom: 2px;
+}
+QLabel#eyebrow, QLabel#muted {
+    color: #a2acc6;
+}
+QLabel#pathFeedback {
+    color: #a2acc6;
+    min-height: 21px;
+}
+QLabel#pathFeedback[tone="done"] {
+    color: #98edd1;
+}
+QLabel#pathFeedback[tone="error"] {
+    color: #ffd0b2;
+}
+QLabel#currentTitle {
+    font-size: 24px;
+    font-weight: 700;
+    color: #f4f2ff;
+}
+QLabel#status, QLabel#count, QLabel#cost {
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: #272d43;
+    color: #d2daef;
+}
+QLabel#status {
+    padding: 7px 12px;
+    font-weight: 700;
+}
+QLabel#status[tone="active"], QLabel#count {
+    background: #33295d;
+    color: #e0d5ff;
+}
+QLabel#status[tone="done"] {
+    background: #193b34;
+    color: #98edd1;
+}
+QLabel#status[tone="error"], QLabel#cost {
+    background: #3c2b32;
+    color: #ffd0b2;
+}
+QLabel#cost {
+    font-size: 11px;
+    padding: 2px 5px;
+}
+QFrame#panel, QFrame#bar {
+    background: #191e2e;
+    border: 1px solid #2b334b;
+    border-radius: 13px;
+}
+QFrame#current {
+    background: #1e2239;
+    border: 1px solid #393757;
+    border-radius: 13px;
+}
+QFrame#group {
+    background: #20263a;
+    border: 1px solid #303850;
+    border-radius: 10px;
+}
+QScrollArea, QWidget#taskList {
+    background: transparent;
+    border: none;
+}
+QScrollBar:vertical {
+    width: 8px;
+    background: transparent;
+    margin: 2px 1px;
+}
+QScrollBar::handle:vertical {
+    border-radius: 3px;
+    min-height: 24px;
+    background: #4b5472;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QSplitter::handle {
+    background: transparent;
+    width: 10px;
+}
+QCheckBox {
+    min-height: 20px;
+    spacing: 7px;
+    color: #e0e6f6;
+}
+QCheckBox:hover {
+    color: #ffffff;
+}
+QCheckBox:disabled {
+    color: #8b94ad;
+}
+QSpinBox {
+    background: #111625;
+    border: 1px solid #39425e;
+    border-radius: 6px;
+    min-width: 52px;
+    padding: 2px 5px;
+    color: #f3eefe;
+}
+QSpinBox:disabled {
+    color: #8690ae;
+    border-color: #2c344e;
+}
+QLineEdit#gameExePath, QListWidget#gameExeResults {
+    background: #191e2e;
+    border: 1px solid #3b4562;
+    border-radius: 7px;
+    padding: 8px;
+    selection-background-color: #524181;
+    selection-color: #ffffff;
+}
+QLineEdit#gameExePath:focus {
+    border-color: #a693f4;
+}
+QListWidget#gameExeResults::item {
+    min-height: 26px;
+}
+QPushButton {
+    min-height: 27px;
+    border: 1px solid #3c4561;
+    color: #ecedfe;
+    background: #2a3249;
+    border-radius: 7px;
+    padding: 4px 13px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background: #363f5b;
+    border-color: #62688d;
+}
+QPushButton:pressed {
+    background: #222a40;
+}
+QPushButton:focus, QCheckBox:focus, QSpinBox:focus {
+    outline: 1px solid #b7a9ff;
+}
+QPushButton[role="primary"] {
+    background: #b8a7ff;
+    border-color: #cdbcff;
+    color: #191333;
+}
+QPushButton[role="primary"]:hover {
+    background: #d0c1ff;
+}
+QPushButton[role="primary"]:pressed {
+    background: #a38cf3;
+}
+QPushButton[role="danger"] {
+    background: #422b3a;
+    border-color: #684456;
+    color: #ffd4e1;
+}
+QPushButton[role="danger"]:hover {
+    background: #563347;
+}
+QPushButton[role="quiet"] {
+    background: transparent;
+    border-color: #3b435d;
+    padding: 3px 10px;
+}
+QPushButton[role="quiet"]:hover {
+    background: #283048;
+}
+QPushButton:disabled {
+    background: #252c3d;
+    border-color: #30394d;
+    color: #78829e;
+}
+QLabel#screen, QPlainTextEdit#log {
+    background: #101523;
+    border: 1px solid #2c3551;
+    border-radius: 8px;
+    padding: 8px;
+}
+QLabel#screen {
+    color: #9ba5c3;
+}
+QPlainTextEdit#log {
+    color: #c3cee7;
+    selection-background-color: #524181;
+    selection-color: #ffffff;
+}
+QProgressBar {
+    border: none;
+    border-radius: 3px;
+    background: #11172a;
+    max-height: 6px;
+    min-height: 6px;
+}
+QProgressBar::chunk {
+    background: #b8a7ff;
+    border-radius: 3px;
+}

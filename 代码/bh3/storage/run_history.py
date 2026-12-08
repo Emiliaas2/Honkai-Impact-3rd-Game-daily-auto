@@ -1,0 +1,84 @@
+"""从运行记录读取本轮任务结论及可续跑项目。"""
+
+import json
+
+from .task_presets import TaskSelection
+
+
+class TraceReader:
+    def __init__(self, directory):
+        self.directory = directory
+        self.offset = 0
+
+    def entries(self):
+        path = self.directory / "步骤.jsonl"
+        if not path.is_file():
+            return []
+        results = []
+        with path.open("rb") as stream:
+            stream.seek(self.offset)
+            while line := stream.readline():
+                if not line.endswith(b"\n"):
+                    break
+                self.offset = stream.tell()
+                try:
+                    entry = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if isinstance(entry, dict):
+                    results.append(entry)
+        return results
+
+
+class RunProgress:
+    def __init__(self):
+        self.selection = None
+        self.mode = None
+        self.results = {}
+        self.terminal = None
+
+    def consume(self, entries):
+        for entry in entries:
+            event = entry.get("事件")
+            if event == "本轮计划" and not self.selection:
+                mode = entry.get("模式")
+                plan = TaskSelection.from_data({"steps": entry.get("任务"), "commissions": entry.get("委托上限")})
+                if plan and mode in ("run", "debug"):
+                    self.selection, self.mode = plan, mode
+                continue
+            if not self.selection:
+                continue
+            if event in ("中止", "完成"):
+                self.terminal = event
+                continue
+            key = entry.get("任务键")
+            if key not in self.selection.steps:
+                continue
+            if event == "准备确认资源":
+                self.results[key] = "待核对"
+            elif event == "任务结果" and entry.get("结果") in ("已完成", "已跳过", "待核对", "中止"):
+                result = entry["结果"]
+                # 旧版月卡在领取后特意暂停取样，新版可从已知奖励弹窗续跑。
+                if (key == "month" and result == "待核对"
+                        and entry.get("原因") == "已点击月卡领取，保留领取结果画面，等待核对。"):
+                    result = "中止"
+                self.results[key] = result
+
+    def with_result(self, *states):
+        if not self.selection:
+            return ()
+        return tuple(key for key in self.selection.steps if self.results.get(key) in states)
+
+    @property
+    def remaining(self):
+        return self.with_result(None, "中止") if self.terminal == "中止" else ()
+
+
+def latest_progress(output):
+    progress = RunProgress()
+    candidates = (directory for directory in output.glob("*")
+                  if directory.name.startswith(("运行-", "调试-")) and (directory / "步骤.jsonl").is_file())
+    latest = max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
+    if latest is not None:
+        progress.consume(TraceReader(latest).entries())
+    return progress

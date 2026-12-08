@@ -1,0 +1,27 @@
+# 本机设置、运行记录和依赖
+/代码/游戏设置.json
+/代码/任务预设.json
+/代码/运行记录/
+/代码/.gui-deps/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.env
+.env.*
+
+# 完整截图、本机资料和发布产物
+/标记图片/原始截图/
+/文档/本地资料/
+/发布/
+dist/
+build/
+*.spec
+*.exe
+*.msi
+*.zip
+*.mp4
+*.log
+*.pending
+Thumbs.db
+.DS_Store

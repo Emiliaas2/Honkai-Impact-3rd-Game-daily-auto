@@ -1,0 +1,337 @@
+"""从标注图提取局部模板，识别游戏窗口中的页面与动作状态。"""
+
+from bh3.windows.win32 import HEIGHT, WIDTH, Images
+
+
+# 用户标记的 1920×1080 领取位置换算到识别画布。
+BENEFIT_CLAIMS = {"sign": (388, 354), "month": (396, 350)}
+SIGN_REWARD_CONFIRM = (340, 282)
+MONTH_REWARD_CONFIRM = (340, 289)
+LOGIN_EVENT_CLOSE = (338, 352)
+WORK_DISPATCH_CANCEL = (242, 329)
+TASKS_CATEGORY_POINT = (74, 72)
+TASKS_TAB_POINT = (74, 115)
+RECOMMEND_HOME = (108, 21)
+DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339))
+SIGN_HEADER_SHIFT = 30  # 带「返回」按钮的福利页标题比登录弹窗靠右。
+MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
+
+
+# 坐标都相对 680×382 的识别画布。编号对应工作区的标记图片。
+# 格式为（参考图，左，上，宽，高，允许的平均颜色差）。
+REGIONS = {
+    "login": (1, 275, 271, 111, 19, 14),
+    "sign": (2, 8, 47, 93, 25, 12),
+    "sign_header": (2, 363, 8, 61, 19, 15),
+    "sign_reward": (3, 289, 79, 102, 20, 15),
+    "sign_reward_issued": (3, 326, 119, 110, 18, 17),
+    "month_login_tab": (2, 8, 93, 67, 18, 16),
+    "month": (4, 11, 94, 64, 19, 15),
+    "month_offer": (4, 367, 177, 59, 23, 17),
+    "month_active": (4, 134, 231, 39, 14, 15),
+    "month_claim": (4, 348, 341, 31, 20, 18),
+    "month_amount": (4, 415, 341, 28, 20, 18),
+    "month_reward": (5, 304, 73, 71, 20, 15),
+    "month_reward_crystals": (5, 311, 139, 60, 53, 18),
+    "month_reward_amount": (5, 326, 202, 29, 15, 13),
+    "month_reward_underlay": (5, 9, 94, 69, 19, 15),
+    "login_event": (6, 298, 346, 84, 16, 15),
+    "login_event_close_icon": (6, 647, 11, 21, 18, 16),
+    "bridge_task": (7, 23, 56, 30, 16, 23),
+    "bridge_attack": (45, 599, 165, 45, 25, 18),
+    "tasks": (52, 44, 54, 61, 24, 14),
+    "tasks_selected": (54, 45, 105, 51, 20, 14),
+    "tasks_category_inactive": (57, 47, 63, 51, 17, 13),
+    "tasks_claim": (52, 587, 52, 66, 21, 16),
+    "tasks_done": (54, 587, 52, 66, 21, 14),
+    "daily_done": (56, 266, 309, 217, 25, 16),
+    "mail": (12, 221, 8, 93, 23, 16),
+    "mail_claim": (11, 545, 327, 109, 24, 20),
+    "hall": (14, 510, 58, 144, 24, 19),
+    "hall_menu": (14, 230, 337, 65, 19, 15),
+    "recycle": (21, 23, 57, 61, 20, 17),
+    "recycle_first_card": (15, 45, 87, 48, 1, 25),
+    "recycle_first_selected": (15, 29, 101, 6, 48, 19),
+    "recycle_submit": (15, 457, 330, 94, 21, 14),
+    "recycle_confirm": (16, 280, 58, 121, 24, 14),
+    "recycle_reward": (17, 275, 64, 124, 27, 15),
+    "pool": (24, 22, 54, 77, 24, 17),
+    "pool_claim": (22, 421, 324, 132, 24, 16),
+    "pool_done": (24, 419, 329, 133, 20, 15),
+    "pool_reward": (23, 296, 69, 93, 24, 14),
+    "pool_underlay": (23, 21, 51, 83, 23, 10),
+    "contribution": (28, 28, 57, 161, 20, 17),
+    "contribution_reward": (27, 303, 73, 76, 20, 16),
+    "contribution_underlay": (27, 43, 60, 73, 11, 8),
+    "tier_reached": (28, 110, 274, 16, 20, 24),
+    "tier_done": (28, 26, 287, 29, 28, 30),
+    "home": (31, 412, 342, 33, 25, 16),
+    "home_scene": (31, 257, 55, 65, 14, 20),
+    "gold": (30, 178, 62, 25, 25, 17),
+    "gold_absent": (31, 178, 62, 25, 25, 19),
+    "home_notice_clear": (31, 22, 179, 22, 16, 18),
+    "expedition": (34, 43, 54, 105, 22, 17),
+    "expedition_claim": (32, 476, 125, 53, 14, 17),
+    "expedition_new": (34, 472, 129, 61, 19, 17),
+    "expedition_active": (36, 471, 116, 63, 25, 18),
+    "expedition_notice_clear": (36, 600, 182, 58, 20, 14),
+    "expedition_dispatch": (35, 295, 23, 96, 26, 17),
+    "work": (38, 229, 7, 62, 21, 17),
+    "work_claim": (38, 590, 348, 72, 21, 19),
+    "work_none": (40, 588, 348, 75, 22, 17),
+    "work_reward": (39, 298, 65, 91, 23, 15),
+    "work_underlay": (39, 228, 7, 53, 20, 11),
+    "work_dispatch": (41, 300, 25, 78, 25, 15),
+    "work_dispatch_disabled": (42, 383, 319, 106, 22, 16),
+    "work_dispatch_cancel": (42, 220, 318, 47, 22, 18),
+    "work_notice_clear": (43, 250, 177, 14, 28, 25),
+    "recommend": (46, 167, 46, 53, 20, 18),
+    "recommend_home": (58, 96, 11, 24, 18, 15),
+    "material_card": (46, 32, 328, 76, 20, 16),
+    "materials": (50, 299, 45, 79, 22, 20),
+    "reduce_button": (47, 571, 339, 82, 20, 18),
+    "reduce_confirm": (48, 298, 68, 84, 24, 16),
+    "reward_high": (53, 300, 72, 80, 23, 14),
+    "tasks_underlay": (53, 22, 89, 68, 22, 11),
+    "reward_medium": (49, 296, 69, 87, 26, 16),
+    "materials_underlay": (49, 19, 109, 33, 62, 10),
+    "reward_expedition": (33, 299, 67, 83, 24, 17),
+    "expedition_underlay": (33, 574, 46, 76, 25, 10),
+}
+
+REWARD_UNDERLAYS = {
+    "pool_reward": "pool_underlay",
+    "work_reward": "work_underlay",
+    "reward_high": "tasks_underlay",
+    "reward_medium": "materials_underlay",
+    "reward_expedition": "expedition_underlay",
+}
+
+
+class Pattern:
+    def __init__(self, bgr, region):
+        _, x, y, width, height, self.limit = region
+        self.x, self.y, self.right, self.bottom = x, y, x + width, y + height
+        self.samples = []
+        for row in range(y, y + height, 3):
+            for column in range(x, x + width, 3):
+                offset = (row * WIDTH + column) * 3
+                blue, green, red = bgr[offset:offset + 3]
+                if red > 155 and red > green + 65 and red > blue + 55:
+                    continue
+                self.samples.append((offset, blue, green, red))
+        if len(self.samples) < 14:
+            raise ValueError(f"模板可用像素不足 {region}")
+
+    def matches(self, bgr, dx=0, dy=0):
+        return self.error(bgr, dx, dy, quick=True) <= self.limit
+
+    def error(self, bgr, dx=0, dy=0, quick=False):
+        best = float("inf")
+        max_diff = len(self.samples) * 3 * self.limit
+        for shift_x, shift_y in ((0, 0), (-2, 0), (2, 0), (0, -2), (0, 2),
+                                 (-2, -2), (-2, 2), (2, -2), (2, 2)):
+            xo, yo = dx + shift_x, dy + shift_y
+            if self.x + xo < 0 or self.right + xo > WIDTH or self.y + yo < 0 or self.bottom + yo > HEIGHT:
+                continue
+            base = (yo * WIDTH + xo) * 3
+            error = 0
+            for offset, blue, green, red in self.samples:
+                i = offset + base
+                error += abs(bgr[i] - blue) + abs(bgr[i + 1] - green) + abs(bgr[i + 2] - red)
+                if quick and error > max_diff:
+                    break
+            else:
+                best = min(best, error / (len(self.samples) * 3))
+                if quick and best <= self.limit:
+                    return best
+        return best
+
+
+def login_preview(image):
+    """保留进入游戏的识别区域，供截图预演和离线回放使用。"""
+    _, x, y, width, height, _ = REGIONS["login"]
+    preview = bytearray(len(image))
+    for row in range(y - 2, y + height + 2):
+        start = (row * WIDTH + x - 2) * 3
+        end = start + (width + 4) * 3
+        preview[start:end] = image[start:end]
+    return bytes(preview)
+
+
+def yellow(bgr, point):
+    x, y = point
+    votes = 0
+    for ox in (-10, -5, 5, 10):
+        for oy in (-6, 6):
+            i = ((y + oy) * WIDTH + x + ox) * 3
+            blue, green, red = bgr[i:i + 3]
+            votes += red > 175 and green > 135 and green > blue + 35 and red > blue + 58
+    return votes >= 4
+
+
+def daily_reward_available(bgr, point):
+    """用满格进度线、点亮的档位数字和宝箱中心判断可领取状态。"""
+    x, y = point
+    rail = 0
+    for row in range(y - 2, y + 3):
+        for column in range(x - 24, x - 20):
+            i = (row * WIDTH + column) * 3
+            blue, green, red = bgr[i:i + 3]
+            rail += blue > 205 and green > 180 and green - red > 75
+    if rail < 5:
+        return False
+
+    label = 0
+    for row in range(y - 17, y - 4, 2):
+        for column in range(x - 38, x - 17, 2):
+            i = (row * WIDTH + column) * 3
+            label += min(bgr[i:i + 3]) >= 190
+    if label < 8:
+        return False
+
+    chest = 0
+    for row in range(y - 6, y + 8, 2):
+        for column in range(x - 6, x + 7, 2):
+            i = (row * WIDTH + column) * 3
+            chest += min(bgr[i:i + 3]) >= 190
+    return chest >= 10
+
+
+def daily_reward_target(bgr):
+    return next((point for point in DAILY_REWARD_POINTS if daily_reward_available(bgr, point)), None)
+
+
+def expedition_quota_edge(bgr):
+    """返回远征每日可用体力条的青色末端。"""
+    for x in range(514, 197, -1):
+        votes = 0
+        for y in (66, 67, 68):
+            offset = (y * WIDTH + x) * 3
+            blue, green, red = bgr[offset:offset + 3]
+            votes += min(blue, green) > 175 and min(blue, green) - red > 60
+        if votes >= 2:
+            return x
+    return 197
+
+
+class Vision:
+    def __init__(self, directory):
+        self.files = {}
+        for path in sorted(directory.glob("*.png")):
+            first = path.stem.split(maxsplit=1)[0]
+            if first.isdecimal():
+                number = int(first)
+                if number in self.files:
+                    raise ValueError(f"关键帧编号重复 {number:02d}")
+                self.files[number] = path
+        versions = {}
+        self.patterns = {}
+        for name, region in REGIONS.items():
+            number = region[0]
+            if number not in versions:
+                versions[number] = self.read(number)
+            image = versions[number]
+            if name == "sign_header":
+                self.sign_header_shift = SIGN_HEADER_SHIFT if yellow(image, (28, 16)) else 0
+                number, x, y, width, height, limit = region
+                region = (number, x + self.sign_header_shift, y, width, height, limit)
+            self.patterns[name] = Pattern(image, region)
+
+    def read(self, number):
+        if number not in self.files:
+            raise FileNotFoundError(f"关键帧文件夹缺少 {number:02d} 号图片。")
+        return Images.from_file(self.files[number], number)
+
+    def has(self, image, state, dx=0, dy=0):
+        return self.patterns[state].matches(image, dx, dy)
+
+    def page(self, image, name):
+        match = lambda key: self.has(image, key)
+        if name == "bridge":
+            return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_event")
+        if name == "login_event":
+            return match("login_event") and match("login_event_close_icon")
+        if name == "hall":
+            return match("hall") and match("hall_menu")
+        if name == "home":
+            return match("home") and match("home_scene") and yellow(image, (28, 16))
+        if name == "sign":
+            shift = SIGN_HEADER_SHIFT if yellow(image, (28, 16)) else 0
+            return match("sign") and self.has(image, "sign_header", dx=shift - self.sign_header_shift)
+        if name == "sign_reward":
+            x, y = SIGN_REWARD_CONFIRM
+            return match("sign_reward") and match("sign_reward_issued") and yellow(image, (x + 40, y))
+        if name == "month":
+            shift = MONTH_TAB_SHIFT if yellow(image, (28, 16)) else 0
+            return self.has(image, "month", dy=shift) and match("month_offer")
+        if name == "month_reward":
+            x, y = MONTH_REWARD_CONFIRM
+            return (yellow(image, (x + 40, y)) and match("month_reward")
+                    and match("month_reward_crystals") and match("month_reward_amount")
+                    and (match("month_reward_underlay")
+                         or self.has(image, "month_reward_underlay", dy=MONTH_TAB_SHIFT)))
+        if name == "contribution_reward":
+            # 原参考图和实机画面归一化后，标题的纵向位置相差一像素。
+            return match("contribution_underlay") and any(self.has(image, name, dy=dy) for dy in (0, -1, 1))
+        if name == "work_dispatch_unavailable":
+            return match("work_dispatch") and match("work_dispatch_disabled") and match("work_dispatch_cancel")
+        if name == "tasks":
+            return match("tasks") and match("tasks_selected") and yellow(image, (28, 16))
+        if name == "tasks_other":
+            return self.task_tab_target(image) is not None
+        if name == "recommend_no_material":
+            return match("recommend") and match("recommend_home") and not match("material_card")
+        if name in REWARD_UNDERLAYS:
+            return match(name) and match(REWARD_UNDERLAYS[name])
+        if name in {"mail", "recycle", "pool", "contribution", "expedition", "work", "materials"}:
+            return match(name) and yellow(image, (28, 16))
+        return match(name)
+
+    def task_tab_target(self, image):
+        if not yellow(image, (28, 16)) or not yellow(image, (122, 18)):
+            return None
+        if self.has(image, "tasks_category_inactive"):
+            return TASKS_CATEGORY_POINT
+        if self.has(image, "tasks") and not self.has(image, "tasks_selected"):
+            return TASKS_TAB_POINT
+        return None
+
+    def benefit_state(self, image, page):
+        if not self.page(image, page):
+            return None
+
+        x, y = BENEFIT_CLAIMS[page]
+        if page == "month":
+            if not self.has(image, "month_active"):
+                return "inactive"
+            if (self.has(image, "month_claim") and self.has(image, "month_amount")
+                    and yellow(image, (x - 50, y)) and yellow(image, (x + 50, y))):
+                return "claim"
+            # 已领取按钮两侧是灰色底，避开中间的文字和卡片背景。
+            for row in (y - 6, y, y + 6):
+                for column in (x - 50, x + 50):
+                    i = (row * WIDTH + column) * 3
+                    low, high = min(image[i:i + 3]), max(image[i:i + 3])
+                    if not (70 <= low <= high <= 175 and high - low <= 28):
+                        return None
+            return "done"
+
+        # 避开按钮中央文字，在两侧检查可用的黄色底色。
+        if yellow(image, (x - 22, y)) and yellow(image, (x + 22, y)):
+            return "claim"
+        if page == "sign":
+            # 已签到时此处只剩下暗色背景。其它亮色状态留给日志核对。
+            for row in (y - 6, y, y + 6):
+                for column in (x - 24, x - 8, x + 8, x + 24):
+                    i = (row * WIDTH + column) * 3
+                    if max(image[i:i + 3]) >= 145:
+                        return None
+            return "done"
+        return None
+
+    def benefit_reward(self, image, confirm):
+        if not yellow(image, confirm) or yellow(image, (28, 16)):
+            return False
+        # 福利页共用奖励弹窗样式，弹窗标题与确认按钮需要同时出现。
+        return any(self.has(image, title) for title in ("pool_reward", "reward_high", "reward_medium"))
