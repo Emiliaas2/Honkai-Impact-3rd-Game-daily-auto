@@ -8,7 +8,7 @@
 
 ## 使用 EXE 安装版
 
-安装版适用于 Windows x64，自带 Python 和图形界面依赖。本机安装包位于 `发布` 目录，文件名包含发布版本，例如 `崩坏3日常清理-Setup-v2026.12.9.1.exe`。安装包发布后可从 [GitHub Releases](https://github.com/Emiliaas2/Honkai-Impact-3rd-Game-daily-auto/releases) 下载。
+安装版适用于 Windows x64，自带 Python 和图形界面依赖。本机安装包位于 `发布` 目录，文件名包含发布版本，例如 `BH3Daily-Setup-v2026.12.9.1.exe`。安装包发布后可从 [GitHub Releases](https://github.com/Emiliaas2/Honkai-Impact-3rd-Game-daily-auto/releases) 下载。
 
 1. 双击对应版本的安装包，按向导完成安装。
 2. 从开始菜单打开「崩坏3日常清理」，在 Windows 管理员权限提示中点「是」。

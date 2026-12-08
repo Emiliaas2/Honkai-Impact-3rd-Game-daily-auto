@@ -17,7 +17,7 @@ if ($version -notmatch '^(?<date>[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?)\.(?<re
         [Globalization.DateTimeStyles]::None, [ref] $releaseDate)) {
     throw 'VERSION 必须使用有效的「年.月.日.序号」，序号为 1 到 65535。'
 }
-$packageBaseName = "崩坏3日常清理-Setup-v$version"
+$packageBaseName = "BH3Daily-Setup-v$version"
 $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
     Where-Object { $_.Name -match '^\d{2} ' } | Sort-Object Name
