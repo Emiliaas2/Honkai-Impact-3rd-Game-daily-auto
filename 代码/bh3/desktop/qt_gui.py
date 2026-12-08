@@ -5,7 +5,7 @@ from pathlib import Path
 from queue import Empty
 import sys
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow,
@@ -64,6 +64,20 @@ def refresh_style(widget):
     widget.style().unpolish(widget)
     widget.style().polish(widget)
     widget.update()
+
+
+class ThemeButton(QPushButton):
+    def __init__(self, text):
+        super().__init__(text)
+        self.setObjectName("themeToggle")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setToolTip("在浅色和深色主题之间切换")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.hasFocus():
+            self.clearFocus()
+        super().mousePressEvent(event)
 
 
 class Screenshot(QLabel):
@@ -165,8 +179,14 @@ class DailyWindow(QMainWindow):
         page.setSpacing(13)
 
         header = QHBoxLayout()
+        header.setSpacing(10)
+        avatar = label("", "brandMark")
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setFixedSize(48, 48)
+        avatar.setPixmap(self.windowIcon().pixmap(QSize(38, 38), self.devicePixelRatioF()))
+        header.addWidget(avatar, alignment=Qt.AlignmentFlag.AlignVCenter)
         heading = QVBoxLayout()
-        heading.setSpacing(3)
+        heading.setSpacing(1)
         heading.addWidget(label("崩坏3日常清理", "title"))
         self.game_location = label("", "muted")
         heading.addWidget(self.game_location)
@@ -176,8 +196,7 @@ class DailyWindow(QMainWindow):
         self.overlay_check.setToolTip("在游戏左下角显示当前任务和最新状态")
         self.overlay_check.toggled.connect(self.sync_overlay)
         header.addWidget(self.overlay_check, alignment=Qt.AlignmentFlag.AlignVCenter)
-        self.theme_button = button(self.theme_button_text(), "quiet")
-        self.theme_button.setToolTip("在浅色和深色主题之间切换")
+        self.theme_button = ThemeButton(self.theme_button_text())
         self.theme_button.clicked.connect(self.toggle_theme)
         header.addWidget(self.theme_button, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.admin_button = button("管理员重开", "quiet")
@@ -187,10 +206,6 @@ class DailyWindow(QMainWindow):
         self.game_path_button = button("游戏路径", "quiet")
         self.game_path_button.clicked.connect(self.open_game_path)
         header.addWidget(self.game_path_button, alignment=Qt.AlignmentFlag.AlignVCenter)
-        self.status = label("待命", "status")
-        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status.setMinimumWidth(88)
-        header.addWidget(self.status, alignment=Qt.AlignmentFlag.AlignVCenter)
         page.addLayout(header)
 
         body = QSplitter(Qt.Orientation.Horizontal)
@@ -200,7 +215,7 @@ class DailyWindow(QMainWindow):
         body.addWidget(self.dashboard())
         body.setStretchFactor(0, 0)
         body.setStretchFactor(1, 1)
-        body.setSizes([318, 805])
+        body.setSizes([300, 823])
         page.addWidget(body, 1)
         page.addWidget(self.toolbar())
 
@@ -215,6 +230,7 @@ class DailyWindow(QMainWindow):
         layout.addLayout(title)
 
         presets = QHBoxLayout()
+        presets.setSpacing(8)
         self.preset_box = QComboBox()
         self.preset_box.setAccessibleName("任务预设")
         self.preset_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -233,11 +249,12 @@ class DailyWindow(QMainWindow):
         groups = QWidget()
         groups.setObjectName("taskList")
         content = QVBoxLayout(groups)
-        content.setContentsMargins(0, 0, 4, 0)
-        content.setSpacing(6)
-        for name, keys in GROUPS:
+        content.setContentsMargins(0, 0, 6, 0)
+        content.setSpacing(0)
+        for index, (name, keys) in enumerate(GROUPS):
             box, group = panel("group", 0)
-            group.setContentsMargins(10, 4, 10, 4)
+            box.setProperty("divider", index < len(GROUPS) - 1)
+            group.setContentsMargins(5, 5, 3, 5)
             group.setSpacing(1)
             group.addWidget(label(name, "groupTitle"))
             for key in keys:
@@ -290,10 +307,11 @@ class DailyWindow(QMainWindow):
         layout.setSpacing(11)
         current, header = panel("current")
         top = QHBoxLayout()
-        top.addWidget(label("当前步骤", "eyebrow"))
+        top.addWidget(label("当前步骤", "progressLabel"))
         top.addStretch()
-        self.progress_text = label("等待开始", "muted")
-        top.addWidget(self.progress_text)
+        self.status = label("待命", "status")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        top.addWidget(self.status)
         header.addLayout(top)
         self.stage = label("尚未开始", "currentTitle")
         self.stage.setWordWrap(True)
@@ -303,7 +321,12 @@ class DailyWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
         self.progress.setAccessibleName("本轮任务进度")
-        header.addWidget(self.progress)
+        progress_row = QHBoxLayout()
+        progress_row.setSpacing(12)
+        progress_row.addWidget(self.progress, 1)
+        self.progress_text = label("等待开始", "muted")
+        progress_row.addWidget(self.progress_text)
+        header.addLayout(progress_row)
         self.history_text = label("", "muted")
         self.history_text.hide()
         header.addWidget(self.history_text)
@@ -483,7 +506,7 @@ class DailyWindow(QMainWindow):
             self.game_location.setToolTip(str(error))
             return
         if path is None:
-            self.game_location.setText("选择本轮任务，可从登录页、登录福利页或舰桥开始。")
+            self.game_location.setText("可从登录页、登录福利页或舰桥开始。")
         else:
             self.game_location.setText(f"已设置游戏路径 · {path.name}")
             self.game_location.setToolTip(str(path))

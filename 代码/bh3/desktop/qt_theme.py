@@ -13,6 +13,7 @@ COLORS = {
     "panel": ("#1c1c23", "#ffffff"),
     "current": ("#242231", "#f4f0ff"),
     "group": ("#25252e", "#f7f8fc"),
+    "track": ("#423755", "#e5dbf6"),
     "field": ("#16161d", "#ffffff"),
     "border": ("#353541", "#d9dce7"),
     "control_border": ("#4a4a5a", "#a4a9bb"),
