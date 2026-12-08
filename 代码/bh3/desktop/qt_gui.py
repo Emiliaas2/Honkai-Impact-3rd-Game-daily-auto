@@ -6,7 +6,7 @@ from queue import Empty
 import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices, QFont, QIcon, QPalette, QPixmap
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY, STEPS
 from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT
 from bh3.runtime.worker import Worker
-from bh3.storage.game_settings import load_game_path
+from bh3.storage.game_settings import load_game_path, read_settings, save_setting
 from bh3.storage.run_history import RunProgress, TraceReader, latest_progress
 from bh3.storage.task_presets import BUILT_IN_PRESETS, TaskSelection, load_presets, save_presets
 from bh3.windows.win32 import allow_foreground
@@ -24,6 +24,7 @@ from bh3.windows.win_access import reopen_gui_as_admin
 
 from .game_overlay import GameLogOverlay
 from .game_path_dialog import GamePathDialog
+from .qt_theme import apply_theme
 
 
 GROUPS = (
@@ -130,7 +131,11 @@ class DailyWindow(QMainWindow):
         self.closing = False
         self.total_steps = 0
         self.checks = {}
-        self.overlay = GameLogOverlay()
+        try:
+            self.theme = "light" if read_settings(self.settings_file).get("theme") == "light" else "dark"
+        except (OSError, ValueError):
+            self.theme = "dark"
+        self.overlay = GameLogOverlay(apply_theme(QApplication.instance(), self.theme))
         self.build()
         try:
             self.saved_presets = load_presets(self.presets_file)
@@ -171,6 +176,10 @@ class DailyWindow(QMainWindow):
         self.overlay_check.setToolTip("在游戏左下角显示当前任务和最新状态")
         self.overlay_check.toggled.connect(self.sync_overlay)
         header.addWidget(self.overlay_check, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self.theme_button = button(self.theme_button_text(), "quiet")
+        self.theme_button.setToolTip("在浅色和深色主题之间切换")
+        self.theme_button.clicked.connect(self.toggle_theme)
+        header.addWidget(self.theme_button, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.admin_button = button("管理员重开", "quiet")
         self.admin_button.hide()
         self.admin_button.clicked.connect(self.reopen_as_admin)
@@ -479,6 +488,18 @@ class DailyWindow(QMainWindow):
             self.game_location.setText(f"已设置游戏路径 · {path.name}")
             self.game_location.setToolTip(str(path))
 
+    def theme_button_text(self):
+        return "浅色主题" if self.theme == "dark" else "深色主题"
+
+    def toggle_theme(self):
+        self.theme = "light" if self.theme == "dark" else "dark"
+        self.overlay.set_colors(apply_theme(QApplication.instance(), self.theme))
+        self.theme_button.setText(self.theme_button_text())
+        try:
+            save_setting(self.settings_file, "theme", self.theme)
+        except (OSError, ValueError) as error:
+            self.logs.appendPlainText(f"主题已切换，保存主题失败。{error}")
+
     def open_game_path(self):
         if self.worker is not None:
             return
@@ -738,18 +759,6 @@ def application():
     app.setWindowIcon(QIcon(str(APP_ICON)))
     app.setStyle("Fusion")
     app.setFont(QFont("Microsoft YaHei UI", 10))
-    palette = app.palette()
-    roles = QPalette.ColorRole
-    for role, color in (
-        (roles.Window, "#101320"), (roles.WindowText, "#e8ecfa"),
-        (roles.Base, "#101523"), (roles.AlternateBase, "#1c2438"),
-        (roles.Text, "#e8ecfa"), (roles.Button, "#2a3249"),
-        (roles.ButtonText, "#eef0fb"), (roles.Highlight, "#b8a7ff"),
-        (roles.HighlightedText, "#1a1533"), (roles.PlaceholderText, "#8993ae"),
-    ):
-        palette.setColor(role, QColor(color))
-    app.setPalette(palette)
-    app.setStyleSheet(Path(__file__).with_name("qt_theme.qss").read_text(encoding="utf-8"))
     return app
 
 

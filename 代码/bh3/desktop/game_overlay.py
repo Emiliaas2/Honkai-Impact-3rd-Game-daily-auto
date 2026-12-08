@@ -15,7 +15,7 @@ from bh3.windows.win32 import (
 
 
 class GameLogOverlay(QWidget):
-    def __init__(self):
+    def __init__(self, colors):
         flags = Qt.WindowType
         super().__init__(None, flags.Tool | flags.FramelessWindowHint | flags.WindowStaysOnTopHint
                          | flags.WindowTransparentForInput | flags.WindowDoesNotAcceptFocus)
@@ -23,6 +23,7 @@ class GameLogOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("崩坏3游戏内日志")
         self.native_handle = None
+        self.colors = colors
         self.reset()
 
     def reset(self):
@@ -32,8 +33,12 @@ class GameLogOverlay(QWidget):
         self.task = "崩坏3日常清理"
         self.action = ""
         self.phase = "等待游戏窗口"
-        self.color = "#cec6ff"
+        self.tone = "accent_text"
         self.expires = None
+
+    def set_colors(self, colors):
+        self.colors = colors
+        self.update()
 
     def consume(self, entries):
         for entry in entries:
@@ -46,7 +51,7 @@ class GameLogOverlay(QWidget):
             elif event == "执行项目":
                 self.task = step
                 self.phase = "开始执行"
-                self.color = "#cec6ff"
+                self.tone = "accent_text"
             elif event == "已点击":
                 self.action = f"点击 · {step}"
             elif event == "等待界面":
@@ -60,15 +65,15 @@ class GameLogOverlay(QWidget):
             elif event == "任务结果":
                 self.action = f"{entry.get('结果', '')} · {step}"
                 self.phase = entry.get("原因", "")
-                self.color = "#ffd1a6" if entry.get("结果") == "待核对" else "#a0ebd1"
+                self.tone = "warning_text" if entry.get("结果") == "待核对" else "success_text"
             elif event == "中止":
                 self.task = f"中止 · {step}"
                 self.phase = entry.get("原因", "请查看运行记录")
-                self.color = "#ffd1a6"
+                self.tone = "warning_text"
             elif event == "完成":
                 self.task = "本轮已完成"
                 self.phase = step
-                self.color = "#a0ebd1"
+                self.tone = "success_text"
         if entries:
             self.update()
 
@@ -119,17 +124,20 @@ class GameLogOverlay(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(14, 18, 34, 220))
+        background = QColor(self.colors["window"])
+        background.setAlpha(235)
+        painter.setBrush(background)
         scale = self.height() / 90
         painter.drawRoundedRect(QRectF(self.rect()), 9 * scale, 9 * scale)
         padding = round(12 * scale)
         row_height = (self.height() - 2 * padding) / 3
-        for i, (text, color) in enumerate(((self.task, "#f4f2ff"), (self.action, "#d4dbed"), (self.phase, self.color))):
+        rows = ((self.task, "title"), (self.action, "text"), (self.phase, self.tone))
+        for i, (text, color) in enumerate(rows):
             font = self.font()
             font.setPixelSize(max(8, round((15 if i == 0 else 13) * scale)))
             font.setBold(i == 0)
             painter.setFont(font)
-            painter.setPen(QColor(color))
+            painter.setPen(QColor(self.colors[color]))
             width = self.width() - 2 * padding
             text = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideRight, width)
             box = QRectF(padding, padding + i * row_height, width, row_height)
