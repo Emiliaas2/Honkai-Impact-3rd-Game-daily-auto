@@ -230,6 +230,8 @@ class DailyWindow(QMainWindow):
         body.setSizes([300, 823])
         page.addWidget(body, 1)
         page.addWidget(self.toolbar())
+        # 首次打开时由内容区接收焦点，按 Tab 后再进入第一个控件。
+        root.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def task_picker(self):
         picker, layout = panel("panel")
