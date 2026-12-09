@@ -102,8 +102,8 @@ class ReplayDaily(Daily):
             raise ReplayGap("这一段缺少可用截图。")
         return self.last
 
-    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False):
-        del timeout, stable_for, during_login
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, pause_on_window_loss=True):
+        del timeout, stable_for, during_login, pause_on_window_loss
         self.stage = label
         print(f"等待 · {label}", flush=True)
         has_terminal_frame = False

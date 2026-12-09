@@ -32,6 +32,7 @@ Source: "{#AppFiles}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 
 [Icons]
 Name: "{autoprograms}\崩坏3日常清理"; Filename: "{app}\BH3Daily.exe"
+Name: "{autoprograms}\崩坏3日常清理（手动设置）"; Filename: "{app}\BH3Daily.exe"; Parameters: "--gui --no-autostart"
 
 [Run]
 Filename: "{app}\BH3Daily.exe"; Description: "打开崩坏3日常清理"; Flags: nowait postinstall skipifsilent shellexec

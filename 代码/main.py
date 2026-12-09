@@ -22,6 +22,7 @@ from bh3.automation.vision import (
     SIGN_REWARD_CONFIRM, TASKS_CATEGORY_POINT, WORK_DISPATCH_CANCEL, Vision, daily_reward_target, login_preview, yellow,
 )
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
+from bh3.runtime.game_launch import STARTUP_UNAVAILABLE_EXIT, StartupUnavailable, launch_or_attach
 from bh3.runtime.worker import restore_worker_output
 from bh3.storage.debug_trace import DebugTrace, LiveTrace
 from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed, write_preview
@@ -93,7 +94,10 @@ def arguments():
     parser.set_defaults(no_history=None)
     parser.add_argument("--record-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--live-events", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--launch-game", action="store_true", help="运行前启动 BH3.exe 或连接已打开的游戏")
+    game_window = parser.add_mutually_exclusive_group()
+    game_window.add_argument("--launch-game", action="store_true", help="运行前启动 BH3.exe 或连接已打开的游戏")
+    game_window.add_argument("--attach-game", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--no-autostart", action="store_true", help="打开图形界面，等待手动开始")
     parser.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--game-settings", type=Path, default=DEFAULT_GAME_SETTINGS, help=argparse.SUPPRESS)
     parser.add_argument("--continue-login", action="store_true", help=argparse.SUPPRESS)
@@ -120,8 +124,8 @@ def arguments():
         parser.error(f"--preview-frames 的编号须在 1 到 {len(FIXTURES)} 之间")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
-    if args.launch_game and not (args.run or args.debug):
-        parser.error("--launch-game 须和 --run 或 --debug 一起使用")
+    if (args.launch_game or args.attach_game) and not (args.run or args.debug):
+        parser.error("--launch-game 或 --attach-game 须和 --run 或 --debug 一起使用")
     if args.resume and (not (args.run or args.debug) or args.steps is None):
         parser.error("--resume 须指定运行模式和剩余任务")
     return args
@@ -286,6 +290,7 @@ def inspect_frame(args, vision):
 
 def interact(args, vision):
     kind = "调试" if args.debug else "运行"
+    connect_game = args.launch_game or args.attach_game
     trace = None
     if args.no_history:
         if args.live_events:
@@ -307,17 +312,16 @@ def interact(args, vision):
 
     try:
         if trace and (args.run or args.debug):
-            trace.record("开始", "连接崩坏3" if args.launch_game else "切换到游戏窗口")
+            trace.record("开始", "连接崩坏3" if connect_game else "切换到游戏窗口")
             keys = selected_steps(args)
             trace.record("本轮计划", "剩余任务" if args.resume else "本轮任务",
                          模式="debug" if args.debug else "run", 任务=[key for key in STEP_BY_KEY if key in keys],
                          委托上限=args.commissions or 1)
             if isinstance(trace, DebugTrace) and args.record_dir is None:
                 print(f"{kind}记录：{trace.directory}", flush=True)
-        if args.launch_game:
-            from bh3.runtime.game_launch import launch_or_attach
-
-            window = launch_or_attach(args.game_settings, check_start, report)
+        if connect_game:
+            window = launch_or_attach(args.game_settings, check_start, report,
+                                      timeout=8 if args.attach_game else 90, existing_only=args.attach_game)
             report("已连接崩坏3窗口，正在识别当前页面。")
         else:
             print(f"{args.wait} 秒内切到崩坏3窗口，Esc 可中止。", flush=True)
@@ -351,7 +355,8 @@ def interact(args, vision):
     except (RuntimeError, OSError, KeyboardInterrupt) as error:
         if trace:
             stage = instance.stage if instance is not None else "绑定游戏窗口"
-            trace.record("中止", stage, instance.last if instance else None,
+            event = "启动退出" if isinstance(error, StartupUnavailable) else "中止"
+            trace.record(event, stage, instance.last if instance else None,
                          原因=str(error) or "键盘中断")
             location = "" if args.no_history else f"，{kind}记录：{trace.directory}"
             print(f"停在步骤「{stage}」{location}", file=sys.stderr)
@@ -384,6 +389,8 @@ def main():
             if access is None or access.level < 0x3000:
                 child_args = ["--gui", "--output", str(args.output.resolve()),
                               "--game-settings", str(args.game_settings.resolve())]
+                if args.no_autostart:
+                    child_args.append("--no-autostart")
                 if args.no_history is not None:
                     child_args.append("--no-history" if args.no_history else "--save-history")
                 if args.steps:
@@ -408,7 +415,8 @@ def main():
                       file=sys.stderr)
                 return 1
             return launch(steps=args.steps, commissions=args.commissions, output=args.output,
-                          settings_file=args.game_settings, no_history=args.no_history)
+                          settings_file=args.game_settings, no_history=args.no_history,
+                          auto_start=not args.no_autostart)
         if args.gui_legacy:
             from bh3.desktop.gui import launch
 
@@ -431,6 +439,9 @@ def main():
             else:
                 interact(args, vision)
         return 0
+    except StartupUnavailable as error:
+        print(error, file=sys.stderr)
+        return STARTUP_UNAVAILABLE_EXIT
     except (RuntimeError, OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

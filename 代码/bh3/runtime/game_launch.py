@@ -10,6 +10,13 @@ from bh3.windows.find_game import find_game, running_games
 from bh3.windows.win32 import GameWindow, activate_game_window, foreground, game_windows, window_pid
 
 
+STARTUP_UNAVAILABLE_EXIT = 4
+
+
+class StartupUnavailable(RuntimeError):
+    """自动启动时没有可用的游戏窗口或可识别的起始页面。"""
+
+
 def choose_executable(settings_file: Path, check_stop, report):
     try:
         saved = load_game_path(settings_file)
@@ -46,11 +53,13 @@ def open_game(executable: Path):
         return None
 
 
-def launch_or_attach(settings_file: Path, check_stop, report, *, timeout=90):
+def launch_or_attach(settings_file: Path, check_stop, report, *, timeout=90, existing_only=False):
     check_stop()
     games = running_games()
     launched = None
     if not games:
+        if existing_only:
+            raise StartupUnavailable("没有已打开的崩坏3，本次自动启动已结束。")
         executable = choose_executable(settings_file, check_stop, report)
         check_stop()
         games = running_games()
@@ -59,7 +68,7 @@ def launch_or_attach(settings_file: Path, check_stop, report, *, timeout=90):
             launched = open_game(executable)
     if games:
         report("检测到崩坏3已运行，使用现有游戏进程。")
-    report("等待崩坏3游戏窗口。若 Windows 显示启动确认，请在桌面处理。")
+    report("等待已打开的崩坏3窗口。" if existing_only else "等待崩坏3游戏窗口。若 Windows 显示启动确认，请在桌面处理。")
 
     started = time.monotonic()
     attempted = set()
@@ -97,4 +106,6 @@ def launch_or_attach(settings_file: Path, check_stop, report, *, timeout=90):
             report(message)
             last_message = message
         time.sleep(0.3)
+    if existing_only:
+        raise StartupUnavailable("自动启动未找到可用的崩坏3窗口。")
     raise RuntimeError("等待游戏窗口超时。请检查游戏启动状态，并将游戏窗口切到前台。")
