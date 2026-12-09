@@ -8,8 +8,9 @@ from bh3.windows.win32 import PointerNotReady, PromptKeys, WIDTH, WindowNotReady
 
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
 from .vision import (
-    BENEFIT_CLAIMS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME, REWARD_CONFIRM, SIGN_REWARD_CONFIRM,
-    WORK_DISPATCH_CANCEL, daily_reward_available, daily_reward_target, expedition_quota_edge, login_preview, yellow,
+    BENEFIT_CLAIMS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME, RECOMMEND_MATERIAL_POINT,
+    REWARD_CONFIRM, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, WORK_DISPATCH_CANCEL,
+    daily_reward_available, daily_reward_target, expedition_quota_edge, login_preview, yellow,
 )
 
 
@@ -736,11 +737,16 @@ class Daily:
     def reduce(self):
         self.bridge("出击")
         materials_entry = self.guard("recommend", "material_card")
-        state, _ = self.wait("推荐页入口状态", materials_entry, self.guard("recommend_no_material"), stable_for=1)
+        sortie_entry = self.guard("sortie_material_entry")
+        state, _ = self.wait("推荐页入口状态", materials_entry, self.guard("recommend_no_material"),
+                             sortie_entry, stable_for=1)
         if state == 1:
             self.leave_recommendation()
             return
-        self.tap("推荐页材料远征", (129, 310), materials_entry)
+        if state == 2:
+            self.tap("出击页材料远征", SORTIE_MATERIAL_POINT, sortie_entry)
+        else:
+            self.tap("推荐页材料远征", RECOMMEND_MATERIAL_POINT, materials_entry)
         _, frame = self.wait("材料活动", self.guard("materials"))
         if self.v.has(frame, "reduce_button"):
             self.tap("打开日常减负", (612, 351), self.guard("materials", "reduce_button"))

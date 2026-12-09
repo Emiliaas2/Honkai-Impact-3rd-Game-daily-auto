@@ -15,6 +15,8 @@ WORK_DISPATCH_CANCEL = (242, 329)
 TASKS_CATEGORY_POINT = (74, 72)
 TASKS_TAB_POINT = (74, 115)
 RECOMMEND_HOME = (108, 21)
+RECOMMEND_MATERIAL_POINT = (129, 310)
+SORTIE_MATERIAL_POINT = (417, 302)
 DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339))
 SIGN_HEADER_SHIFT = 30  # 带「返回」按钮的福利页标题比登录弹窗靠右。
 MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
@@ -92,6 +94,8 @@ REGIONS = {
     "recommend": (46, 167, 46, 53, 20, 18),
     "recommend_home": (58, 96, 11, 24, 18, 15),
     "material_card": (46, 32, 328, 76, 20, 16),
+    "sortie_active": (68, 271, 47, 44, 16, 16),
+    "sortie_material_card": (68, 268, 331, 59, 17, 16),
     "materials": (50, 299, 45, 79, 22, 20),
     "reduce_button": (47, 571, 339, 82, 20, 18),
     "reduce_confirm": (48, 298, 68, 84, 24, 16),
@@ -314,6 +318,8 @@ class Vision:
             return yellow(image, REWARD_CONFIRM) and self.expedition_tabs(image)
         if name == "recommend_no_material":
             return match("recommend") and match("recommend_home") and not match("material_card")
+        if name == "sortie_material_entry":
+            return match("sortie_active") and match("sortie_material_card")
         if name in REWARD_UNDERLAYS:
             return match(name) and match(REWARD_UNDERLAYS[name])
         if name in {"mail", "recycle", "pool", "contribution", "expedition", "work", "materials"}:

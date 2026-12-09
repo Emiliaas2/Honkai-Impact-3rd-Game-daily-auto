@@ -19,7 +19,8 @@ from bh3.automation.daily import (
 from bh3.automation.steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
 from bh3.automation.vision import (
     BENEFIT_CLAIMS, DAILY_REWARD_POINTS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME,
-    SIGN_REWARD_CONFIRM, TASKS_CATEGORY_POINT, WORK_DISPATCH_CANCEL, Vision, daily_reward_target, login_preview, yellow,
+    RECOMMEND_MATERIAL_POINT, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, TASKS_CATEGORY_POINT,
+    WORK_DISPATCH_CANCEL, Vision, daily_reward_target, login_preview, yellow,
 )
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
@@ -28,7 +29,7 @@ from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed,
 
 
 # 每张标注图的页面及点击点，用于本地离线验收。
-FIXTURES = (
+FIXTURES = dict(enumerate((
     ("login", "进入游戏", ENTER_GAME), ("sign", "每日签到领取", BENEFIT_CLAIMS["sign"]),
     ("sign_reward", "签到奖励确定", SIGN_REWARD_CONFIRM),
     ("month", "月卡领取 ×60", BENEFIT_CLAIMS["month"]), ("month_reward", "月卡奖励确定", MONTH_REWARD_CONFIRM),
@@ -55,7 +56,7 @@ FIXTURES = (
     ("work", "一键打工", (534, 361)), ("work_dispatch", "确认打工", WORK_DISPATCH_CONFIRM),
     ("work_dispatch_unavailable", "无可派遣打工 取消", WORK_DISPATCH_CANCEL),
     ("work", "返回家园", BACK), ("home", "返回舰桥", BACK),
-    ("bridge", "出击", BRIDGE["出击"]), ("recommend", "材料远征", (129, 310)),
+    ("bridge", "出击", BRIDGE["出击"]), ("recommend", "材料远征", RECOMMEND_MATERIAL_POINT),
     ("materials", "一键减负", (612, 351)), ("reduce_confirm", "确认减负", (340, 281)),
     ("reward_medium", "减负奖励确定", CONFIRM), ("materials", "主菜单", MAIN),
     ("bridge", "任务", BRIDGE["任务"]), ("tasks", "一键领取", (623, 63)),
@@ -63,7 +64,8 @@ FIXTURES = (
     ("reward_high", "历练奖励确定", CONFIRM), ("tasks", "主菜单", MAIN),
     ("tasks_other", "从作战奖励切换到作战任务", TASKS_CATEGORY_POINT),
     ("recommend_no_material", "推荐页返回舰桥", RECOMMEND_HOME),
-)
+), 1))
+FIXTURES[68] = ("sortie_material_entry", "出击页材料远征", SORTIE_MATERIAL_POINT)
 
 
 def arguments():
@@ -116,8 +118,8 @@ def arguments():
         parser.error("设置委托次数时，须选 commissions 或加 --spend")
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
-    if args.preview_frames and any(not 1 <= n <= len(FIXTURES) for n in args.preview_frames):
-        parser.error(f"--preview-frames 的编号须在 1 到 {len(FIXTURES)} 之间")
+    if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–58、68）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):
@@ -128,6 +130,10 @@ def arguments():
 
 
 def preview_action(vision, image, selection=None):
+    if vision.page(image, "sortie_material_entry"):
+        if selection is not None and "material_sweep" not in selection:
+            return Action("当前为出击页，材料远征减负未勾选")
+        return Action("出击页材料远征", SORTIE_MATERIAL_POINT)
     if vision.page(image, "recommend_no_material"):
         return Action("推荐页无材料远征，返回舰桥", RECOMMEND_HOME)
     if vision.page(image, "login_event"):
@@ -220,7 +226,7 @@ def preview_action(vision, image, selection=None):
         ("reward_high", "任务奖励确定", CONFIRM),
         ("home", "检查家园金币", HOME_GOLD_POINT if vision.has(image, "gold") else (430, 354)),
         ("work", "检查打工奖励", (625, 361) if vision.has(image, "work_claim") else BACK),
-        ("recommend", "推荐页材料远征", (129, 310)),
+        ("recommend", "推荐页材料远征", RECOMMEND_MATERIAL_POINT),
         ("materials", "材料活动", (612, 351) if vision.has(image, "reduce_button") else MAIN),
     ):
         if vision.page(image, page):
@@ -250,11 +256,11 @@ def preview_action(vision, image, selection=None):
 
 def offline(args, vision):
     failed = []
-    numbers = args.preview_frames or range(1, len(FIXTURES) + 1)
+    numbers = args.preview_frames or list(FIXTURES)
     if args.preview_frames:
         args.output.mkdir(parents=True, exist_ok=True)
     for number in numbers:
-        expected, label, point = FIXTURES[number - 1]
+        expected, label, point = FIXTURES[number]
         image = vision.read(number)
         if not vision.page(image, expected):
             failed.append(number)

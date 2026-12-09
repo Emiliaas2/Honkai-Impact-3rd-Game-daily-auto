@@ -22,8 +22,8 @@ $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
     Where-Object { $_.Name -match '^\d{2} ' } | Sort-Object Name
 $numbers = @($frames | ForEach-Object { [int] $_.Name.Substring(0, 2) })
-if (($numbers -join ',') -ne ((1..58) -join ',')) {
-    throw '没有找到连续的 01–58 号标记图片。'
+if (($numbers -join ',') -ne ((@(1..58) + 68) -join ',')) {
+    throw '缺少 01–58 或 68 号标记图片。'
 }
 
 $buildRootPath = [IO.Path]::GetFullPath($BuildRoot)
