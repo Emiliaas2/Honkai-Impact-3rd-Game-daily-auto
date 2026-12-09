@@ -1,5 +1,7 @@
 """从标注图提取局部模板，识别游戏窗口中的页面与动作状态。"""
 
+from statistics import median
+
 from bh3.windows.win32 import HEIGHT, WIDTH, Images
 
 
@@ -7,6 +9,7 @@ from bh3.windows.win32 import HEIGHT, WIDTH, Images
 BENEFIT_CLAIMS = {"sign": (388, 354), "month": (396, 350)}
 SIGN_REWARD_CONFIRM = (340, 282)
 MONTH_REWARD_CONFIRM = (340, 289)
+REWARD_CONFIRM = (340, 290)
 LOGIN_EVENT_CLOSE = (338, 352)
 WORK_DISPATCH_CANCEL = (242, 329)
 TASKS_CATEGORY_POINT = (74, 72)
@@ -15,6 +18,7 @@ RECOMMEND_HOME = (108, 21)
 DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339))
 SIGN_HEADER_SHIFT = 30  # 带「返回」按钮的福利页标题比登录弹窗靠右。
 MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
+EXPEDITION_TAB_BOXES = ((605, 48, 36, 19), (605, 89, 36, 20))  # 碎片、材料标签文字
 
 
 # 坐标都相对 680×382 的识别画布。编号对应工作区的标记图片。
@@ -96,7 +100,6 @@ REGIONS = {
     "reward_medium": (49, 296, 69, 87, 26, 16),
     "materials_underlay": (49, 19, 109, 33, 62, 10),
     "reward_expedition": (33, 299, 67, 83, 24, 17),
-    "expedition_underlay": (33, 574, 46, 76, 25, 10),
 }
 
 REWARD_UNDERLAYS = {
@@ -104,7 +107,6 @@ REWARD_UNDERLAYS = {
     "work_reward": "work_underlay",
     "reward_high": "tasks_underlay",
     "reward_medium": "materials_underlay",
-    "reward_expedition": "expedition_underlay",
 }
 
 
@@ -215,6 +217,21 @@ def expedition_quota_edge(bgr):
     return 197
 
 
+def tab_ink(image, box, dx=0, dy=0):
+    """比较文字轮廓，兼容标签选中、未选中与弹窗压暗。"""
+    x, y, width, height = box
+    pixels = [image[index:index + 3]
+              for row in range(y + dy, y + dy + height)
+              for index in range((row * WIDTH + x + dx) * 3, (row * WIDTH + x + dx + width) * 3, 3)]
+    edges = pixels[:width] + pixels[-width:]
+    background = tuple(median(channel) for channel in zip(*edges))
+    contrasts = [sum(abs(channel - base) for channel, base in zip(pixel, background)) for pixel in pixels]
+    peak = max(contrasts)
+    if peak < 24:
+        return set()
+    return {index for index, contrast in enumerate(contrasts) if contrast >= peak * 0.55}
+
+
 class Vision:
     def __init__(self, directory):
         self.files = {}
@@ -237,6 +254,7 @@ class Vision:
                 number, x, y, width, height, limit = region
                 region = (number, x + self.sign_header_shift, y, width, height, limit)
             self.patterns[name] = Pattern(image, region)
+        self.expedition_tab_masks = tuple(tab_ink(versions[33], box) for box in EXPEDITION_TAB_BOXES)
 
     def read(self, number):
         if number not in self.files:
@@ -245,6 +263,16 @@ class Vision:
 
     def has(self, image, state, dx=0, dy=0):
         return self.patterns[state].matches(image, dx, dy)
+
+    def expedition_tabs(self, image):
+        for box, expected in zip(EXPEDITION_TAB_BOXES, self.expedition_tab_masks):
+            for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                actual = tab_ink(image, box, dx=dx, dy=dy)
+                if expected and len(expected & actual) >= 0.7 * len(expected | actual):
+                    break
+            else:
+                return False
+        return True
 
     def page(self, image, name):
         match = lambda key: self.has(image, key)
@@ -282,6 +310,8 @@ class Vision:
             return match("tasks") and match("tasks_selected") and yellow(image, (28, 16))
         if name == "tasks_other":
             return self.task_tab_target(image) is not None
+        if name == "reward_expedition":
+            return yellow(image, REWARD_CONFIRM) and self.expedition_tabs(image)
         if name == "recommend_no_material":
             return match("recommend") and match("recommend_home") and not match("material_card")
         if name in REWARD_UNDERLAYS:

@@ -8,7 +8,7 @@ from bh3.windows.win32 import PointerNotReady, PromptKeys, WIDTH, WindowNotReady
 
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
 from .vision import (
-    BENEFIT_CLAIMS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME, SIGN_REWARD_CONFIRM,
+    BENEFIT_CLAIMS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME, REWARD_CONFIRM, SIGN_REWARD_CONFIRM,
     WORK_DISPATCH_CANCEL, daily_reward_available, daily_reward_target, expedition_quota_edge, login_preview, yellow,
 )
 
@@ -16,7 +16,7 @@ from .vision import (
 BACK = (31, 18)
 MAIN = (122, 18)
 ENTER_GAME = (340, 283)
-CONFIRM = (340, 290)
+CONFIRM = REWARD_CONFIRM
 WORK_DISPATCH_CONFIRM = (433, 329)
 BENEFIT_TABS = {"sign": (46, 62), "month": (46, 143)}
 MONTH_LOGIN_TAB = (46, 102)
@@ -295,8 +295,12 @@ class Daily:
         entry = [self.guard(page) for page in pages]
         recovery = ()
         if getattr(self.args, "resume", False):
-            recovery = (*RESUME_MAIN_PAGES, "home", "work")
-            entry.extend(self.guard(page, point=MAIN if page in RESUME_MAIN_PAGES else BACK) for page in recovery)
+            if "expedition_rewards" in self.selected:
+                recovery = ("reward_expedition",)
+                entry.append(self.guard("reward_expedition"))
+            subpages = (*RESUME_MAIN_PAGES, "home", "work")
+            recovery += subpages
+            entry.extend(self.guard(page, point=MAIN if page in RESUME_MAIN_PAGES else BACK) for page in subpages)
             if "fleet_contribution" in self.selected:
                 recovery += ("contribution_reward",)
                 entry.append(self.guard("contribution_reward", point=CONFIRM))
@@ -309,6 +313,9 @@ class Daily:
                                    stable_for=1, during_login=True)
         page = (pages + recovery)[current]
         if page in recovery:
+            if page == "reward_expedition":
+                self.tap("远征奖励确定", CONFIRM, self.guard(page))
+                page = "expedition"
             if page == "contribution_reward":
                 self.tap("舰团贡献奖励确定", CONFIRM, self.guard("contribution_reward", point=CONFIRM))
                 page = "contribution"
@@ -647,7 +654,7 @@ class Daily:
             point = EXPEDITION_CLAIM[0], EXPEDITION_CLAIM[1] + row
             self.tap("领取已完成远征", point, lambda image: self.v.page(image, "expedition")
                      and self.v.has(image, "expedition_claim", dy=row) and yellow(image, point))
-            self.tap("远征奖励确定", CONFIRM, self.guard("reward_expedition", point=CONFIRM))
+            self.tap("远征奖励确定", CONFIRM, self.guard("reward_expedition"))
         raise RuntimeError("远征领奖次数达到单轮上限，请检查列表。")
 
     def expedition_dispatch(self):
