@@ -87,7 +87,11 @@ def arguments():
     parser.add_argument("--steps", nargs="+", choices=STEP_BY_KEY, metavar="步骤", help="仅执行指定步骤")
     parser.add_argument("--cancel-file", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--monitor", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--no-history", action="store_true", default=FROZEN, help="只显示本轮实时状态，不保存运行日志和截图")
+    history = parser.add_mutually_exclusive_group()
+    history.add_argument("--no-history", action="store_true", help="只显示本轮实时状态，不保存运行日志和截图")
+    history.add_argument("--save-history", action="store_false", dest="no_history", help="启用运行记录保存")
+    parser.set_defaults(no_history=None)
+    parser.add_argument("--record-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--live-events", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--launch-game", action="store_true", help="运行前启动 BH3.exe 或连接已打开的游戏")
     parser.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)
@@ -286,8 +290,8 @@ def interact(args, vision):
     if args.no_history:
         if args.live_events:
             trace = LiveTrace()
-    elif args.debug or args.monitor:
-        trace = DebugTrace(args.output, kind=kind)
+    elif args.debug or args.monitor or args.record_dir is not None:
+        trace = DebugTrace(args.output, kind=kind, directory=args.record_dir)
     instance = None
 
     def check_start():
@@ -308,7 +312,7 @@ def interact(args, vision):
             trace.record("本轮计划", "剩余任务" if args.resume else "本轮任务",
                          模式="debug" if args.debug else "run", 任务=[key for key in STEP_BY_KEY if key in keys],
                          委托上限=args.commissions or 1)
-            if not args.no_history:
+            if isinstance(trace, DebugTrace) and args.record_dir is None:
                 print(f"{kind}记录：{trace.directory}", flush=True)
         if args.launch_game:
             from bh3.runtime.game_launch import launch_or_attach
@@ -337,10 +341,9 @@ def interact(args, vision):
             if vision.page(image, "login"):
                 image = instance.last = login_preview(image)
             print(action.label)
-            if args.no_history:
-                if trace:
-                    trace.record("预演", action.label, image, action.point)
-            else:
+            if trace:
+                trace.record("预演", action.label, image, action.point)
+            elif not args.no_history:
                 args.output.mkdir(parents=True, exist_ok=True)
                 path = args.output / "当前界面预演.png"
                 write_preview(path, image, action.point)
@@ -381,8 +384,8 @@ def main():
             if access is None or access.level < 0x3000:
                 child_args = ["--gui", "--output", str(args.output.resolve()),
                               "--game-settings", str(args.game_settings.resolve())]
-                if args.no_history:
-                    child_args.append("--no-history")
+                if args.no_history is not None:
+                    child_args.append("--no-history" if args.no_history else "--save-history")
                 if args.steps:
                     child_args.extend(("--steps", *args.steps))
                 if args.commissions:
@@ -410,6 +413,10 @@ def main():
             from bh3.desktop.gui import launch
 
             return launch()
+        if args.no_history is None:
+            args.no_history = FROZEN
+        elif not args.no_history and args.run:
+            args.monitor = True
         enable_dpi_awareness()
         with Images():
             vision = Vision(args.frames)

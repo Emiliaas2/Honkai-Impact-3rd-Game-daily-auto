@@ -1,4 +1,4 @@
-"""为每次单步调试保存独立的截图和步骤日志。"""
+"""发送实时运行事件，或为一轮运行保存截图和步骤日志。"""
 
 from base64 import b64encode
 from datetime import datetime
@@ -24,11 +24,15 @@ class LiveTrace:
         print(LIVE_EVENT_PREFIX + json.dumps(entry, ensure_ascii=False), flush=True)
 
 
+def create_record_directory(output, kind):
+    output.mkdir(parents=True, exist_ok=True)
+    prefix = datetime.now().strftime(f"{kind}-%Y%m%d-%H%M%S-")
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=output))
+
+
 class DebugTrace:
-    def __init__(self, output, *, kind="调试"):
-        output.mkdir(parents=True, exist_ok=True)
-        prefix = datetime.now().strftime(f"{kind}-%Y%m%d-%H%M%S-")
-        self.directory = Path(tempfile.mkdtemp(prefix=prefix, dir=output))
+    def __init__(self, output, *, kind="调试", directory=None):
+        self.directory = directory if directory is not None else create_record_directory(output, kind)
         self.log = self.directory / "步骤.jsonl"
         self.index = 0
 

@@ -1,6 +1,7 @@
 """Qt 桌面界面，显示运行子进程的实时状态或历史截图。"""
 
 from base64 import b64decode
+from datetime import datetime
 from pathlib import Path
 from queue import Empty
 import sys
@@ -14,8 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY, STEPS
-from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT
+from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import Worker
+from bh3.storage.debug_trace import create_record_directory
 from bh3.storage.game_settings import load_game_path, read_settings, save_setting
 from bh3.storage.run_history import RunProgress, TraceReader, latest_progress
 from bh3.storage.task_presets import BUILT_IN_PRESETS, TaskSelection, load_presets, save_presets
@@ -133,7 +135,7 @@ class Screenshot(QLabel):
 
 
 class DailyWindow(QMainWindow):
-    def __init__(self, output=None, settings_file=None, *, no_history=False):
+    def __init__(self, output=None, settings_file=None, *, no_history=None):
         super().__init__()
         self.setWindowTitle("崩坏3日常清理")
         self.setMinimumSize(940, 660)
@@ -141,12 +143,12 @@ class DailyWindow(QMainWindow):
         self.resize(min(1180, max(940, screen.width() - 48)),
                     min(780, max(660, screen.height() - 48)))
         self.output = output if output is not None else DEFAULT_OUTPUT
-        self.no_history = no_history
         self.settings_file = settings_file if settings_file is not None else DEFAULT_GAME_SETTINGS
         self.presets_file = self.settings_file.with_name("任务预设.json")
         self.saved_presets = {}
         self.run_result = RunProgress()
         self.worker = None
+        self.run_log = None
         self.trace = None
         self.mode = None
         self.closing = False
@@ -157,18 +159,23 @@ class DailyWindow(QMainWindow):
         except (OSError, ValueError):
             settings = {}
         self.theme = "light" if settings.get("theme") == "light" else "dark"
+        save_history = settings.get("save_history")
+        if no_history is not None:
+            save_history = not no_history
+        elif not isinstance(save_history, bool):
+            save_history = not FROZEN
         self.overlay_blocked = False
         self.overlay = GameLogOverlay(apply_theme(QApplication.instance(), self.theme))
-        self.build(show_game_log=settings.get("show_game_log") is not False)
+        self.build(show_game_log=settings.get("show_game_log") is not False, save_history=save_history)
         try:
             self.saved_presets = load_presets(self.presets_file)
         except (OSError, ValueError) as error:
-            self.logs.appendPlainText(f"读取任务预设失败。{error}")
-        if not self.no_history:
+            self.append_log(f"读取任务预设失败。{error}")
+        if save_history:
             try:
                 self.run_result = latest_progress(self.output)
             except OSError as error:
-                self.logs.appendPlainText(f"读取运行记录失败。{error}")
+                self.append_log(f"读取运行记录失败。{error}")
         self.refresh_presets()
         self.refresh_run_result()
         self.refresh_game_path()
@@ -179,7 +186,7 @@ class DailyWindow(QMainWindow):
         self.timer.timeout.connect(self.sync_overlay)
         self.timer.start()
 
-    def build(self, *, show_game_log):
+    def build(self, *, show_game_log, save_history):
         root = QWidget()
         root.setObjectName("app")
         self.setCentralWidget(root)
@@ -224,7 +231,7 @@ class DailyWindow(QMainWindow):
         body.setChildrenCollapsible(False)
         body.setHandleWidth(11)
         body.addWidget(self.task_picker())
-        body.addWidget(self.dashboard())
+        body.addWidget(self.dashboard(save_history))
         body.setStretchFactor(0, 0)
         body.setStretchFactor(1, 1)
         body.setSizes([300, 823])
@@ -314,7 +321,7 @@ class DailyWindow(QMainWindow):
         layout.addWidget(self.resume_button)
         return picker
 
-    def dashboard(self):
+    def dashboard(self, save_history):
         dash = QWidget()
         layout = QVBoxLayout(dash)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -364,7 +371,17 @@ class DailyWindow(QMainWindow):
         split.addWidget(preview)
 
         activity, right = panel("panel")
-        right.addWidget(label("运行日志", "section"))
+        log_header = QHBoxLayout()
+        log_header.addWidget(label("运行日志", "section"))
+        log_header.addStretch()
+        self.save_history_check = QCheckBox("保存日志")
+        self.save_history_check.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_history_check.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.save_history_check.setChecked(save_history)
+        self.save_history_check.setToolTip("保存本轮日志、识别截图和步骤记录。请在运行前选择。")
+        self.save_history_check.clicked.connect(self.toggle_save_history)
+        log_header.addWidget(self.save_history_check)
+        right.addLayout(log_header)
         self.logs = QPlainTextEdit()
         self.logs.setObjectName("log")
         self.logs.setReadOnly(True)
@@ -396,8 +413,6 @@ class DailyWindow(QMainWindow):
         self.records.clicked.connect(self.open_records)
         self.replay_button = button("回放记录", "quiet")
         self.replay_button.clicked.connect(self.open_replay)
-        self.records.setVisible(not self.no_history)
-        self.replay_button.setVisible(not self.no_history)
         for entry in (self.preview_button, self.debug_button, self.run_button, self.stop_button):
             row.addWidget(entry)
         row.addStretch()
@@ -459,7 +474,7 @@ class DailyWindow(QMainWindow):
             return
         self.saved_presets = presets
         self.refresh_presets()
-        self.logs.appendPlainText(f"已保存任务预设 · {name}")
+        self.append_log(f"已保存任务预设 · {name}")
 
     def refresh_run_result(self):
         result = self.run_result
@@ -476,12 +491,6 @@ class DailyWindow(QMainWindow):
     def resume_run(self):
         if self.worker is not None:
             return
-        if not self.no_history:
-            try:
-                self.run_result = latest_progress(self.output)
-            except OSError as error:
-                self.logs.appendPlainText(f"无法读取待续跑记录。{error}")
-                return
         if not self.run_result.remaining:
             self.refresh_run_result()
             self.refresh_selection()
@@ -506,6 +515,7 @@ class DailyWindow(QMainWindow):
         for control in (self.preview_button, self.debug_button, self.run_button):
             control.setEnabled(not busy and bool(keys))
         self.stop_button.setEnabled(busy and not self.worker.stopping)
+        self.save_history_check.setEnabled(not busy)
         self.records.setEnabled(not busy)
         self.replay_button.setEnabled(not busy)
         self.game_path_button.setEnabled(not busy)
@@ -535,15 +545,21 @@ class DailyWindow(QMainWindow):
         try:
             save_setting(self.settings_file, "theme", self.theme)
         except (OSError, ValueError) as error:
-            self.logs.appendPlainText(f"主题已切换，保存主题失败。{error}")
+            self.append_log(f"主题已切换，保存主题失败。{error}")
 
     def toggle_game_log(self, enabled):
         self.overlay_blocked = False
         try:
             save_setting(self.settings_file, "show_game_log", enabled)
         except (OSError, ValueError) as error:
-            self.logs.appendPlainText(f"无法保存游戏内日志设置。{error}")
+            self.append_log(f"无法保存游戏内日志设置。{error}")
         self.sync_overlay()
+
+    def toggle_save_history(self, enabled):
+        try:
+            save_setting(self.settings_file, "save_history", enabled)
+        except (OSError, ValueError) as error:
+            self.append_log(f"无法保存日志开关设置。{error}")
 
     def open_game_path(self):
         if self.worker is not None:
@@ -552,7 +568,7 @@ class DailyWindow(QMainWindow):
         dialog.exec()
         self.refresh_game_path()
         if dialog.saved_path is not None:
-            self.logs.appendPlainText(f"已保存游戏路径 · {dialog.saved_path}")
+            self.append_log(f"已保存游戏路径 · {dialog.saved_path}")
         dialog.deleteLater()
 
     def reopen_as_admin(self):
@@ -560,8 +576,7 @@ class DailyWindow(QMainWindow):
             return
         keys = self.selected()
         arguments = ["--gui", "--output", str(self.output), "--game-settings", str(self.settings_file)]
-        if self.no_history:
-            arguments.append("--no-history")
+        arguments.append("--save-history" if self.save_history_check.isChecked() else "--no-history")
         if keys:
             arguments.extend(("--steps", *keys))
         if "commissions" in keys:
@@ -569,7 +584,7 @@ class DailyWindow(QMainWindow):
         try:
             reopen_gui_as_admin(int(self.winId()), ENTRY_SCRIPT, arguments)
         except RuntimeError as error:
-            self.logs.appendPlainText(str(error))
+            self.append_log(str(error))
             return
         self.close()
 
@@ -577,6 +592,24 @@ class DailyWindow(QMainWindow):
         self.status.setText(text)
         self.status.setProperty("tone", tone)
         refresh_style(self.status)
+
+    def append_log(self, text):
+        self.logs.appendPlainText(text)
+        if self.run_log is not None:
+            try:
+                timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+                self.run_log.write(f"{timestamp} {text}\n")
+            except OSError as error:
+                self.logs.appendPlainText(f"写入运行日志失败。{error}")
+                self.close_run_log()
+
+    def close_run_log(self):
+        stream, self.run_log = self.run_log, None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as error:
+                self.logs.appendPlainText(f"关闭运行日志失败。{error}")
 
     def start(self, mode, *, resume=False, replay=None):
         keys = self.selected()
@@ -597,17 +630,25 @@ class DailyWindow(QMainWindow):
         self.progress_text.setText(f"0 / {self.total_steps}")
         self.stage.setText("正在加载识别模板")
         self.set_status("准备中", "active")
+        record_dir = None
         try:
+            if self.save_history_check.isChecked() and mode != "replay":
+                kind = {"preview": "预演", "debug": "调试", "run": "运行"}[mode]
+                record_dir = create_record_directory(self.output, kind).resolve()
+                self.run_log = (record_dir / "运行日志.txt").open("w", encoding="utf-8", buffering=1)
+                self.trace = TraceReader(record_dir)
+                self.append_log(f"运行记录已创建 · {record_dir.name}")
             self.worker = Worker(mode, keys, self.commissions.value(), output=self.output, monitor=True,
                                  game_settings=self.settings_file, resume=resume, replay=replay,
-                                 no_history=self.no_history)
+                                 no_history=record_dir is None, record_dir=record_dir)
         except OSError as error:
             self.set_status("启动失败", "error")
             self.stage.setText("未能启动运行程序")
-            self.logs.appendPlainText(str(error))
+            self.append_log(str(error))
+            self.close_run_log()
             return
         if mode == "preview":
-            self.logs.appendPlainText("看到倒计时后，请切到崩坏3窗口。")
+            self.append_log("看到倒计时后，请切到崩坏3窗口。")
         elif mode == "replay":
             self.history_text.hide()
             self.screenshot.placeholder("正在读取回放截图…")
@@ -619,9 +660,9 @@ class DailyWindow(QMainWindow):
             self.refresh_run_result()
             allow_foreground(self.worker.process.pid)
             if resume:
-                self.logs.appendPlainText("只运行剩余任务 · " + "、".join(STEP_BY_KEY[key].label for key in keys))
+                self.append_log("只运行剩余任务 · " + "、".join(STEP_BY_KEY[key].label for key in keys))
             else:
-                self.logs.appendPlainText("正在连接崩坏3。游戏未打开时会尝试启动 BH3.exe。")
+                self.append_log("正在连接崩坏3。游戏未打开时会尝试启动 BH3.exe。")
         self.refresh_selection()
 
     def stop(self):
@@ -630,23 +671,22 @@ class DailyWindow(QMainWindow):
         try:
             self.worker.stop()
         except OSError as error:
-            self.logs.appendPlainText(f"停止请求失败：{error}")
+            self.append_log(f"停止请求失败：{error}")
             return
         self.set_status("正在停止", "active")
         self.refresh_selection()
 
     def open_records(self):
-        if self.no_history:
-            return
         try:
-            self.output.mkdir(parents=True, exist_ok=True)
-            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output))):
-                self.logs.appendPlainText(f"运行记录位于 {self.output}")
+            if not self.output.is_dir():
+                self.append_log("暂无已保存的运行记录。")
+            elif not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output.resolve()))):
+                self.append_log(f"运行记录位于 {self.output}")
         except OSError as error:
-            self.logs.appendPlainText(str(error))
+            self.append_log(str(error))
 
     def open_replay(self):
-        if self.worker is not None or self.no_history:
+        if self.worker is not None:
             return
         start = self.output if self.output.is_dir() else self.output.parent
         directory = QFileDialog.getExistingDirectory(self, "选择包含步骤日志的运行目录", str(start))
@@ -662,9 +702,9 @@ class DailyWindow(QMainWindow):
         if text.startswith(("调试记录：", "运行记录：")):
             kind, path = text.split("：", 1)
             self.trace = TraceReader(Path(path))
-            self.logs.appendPlainText(f"{kind}已创建 · {self.trace.directory.name}")
+            self.append_log(f"{kind}已创建 · {self.trace.directory.name}")
             return
-        self.logs.appendPlainText(text)
+        self.append_log(text)
         if text.startswith("Windows 输入权限不足"):
             self.admin_button.show()
             self.stage.setText("崩坏3与工具的输入权限不一致")
@@ -696,7 +736,7 @@ class DailyWindow(QMainWindow):
             try:
                 entries.extend(self.trace.entries())
             except OSError as error:
-                self.logs.appendPlainText(f"读取截图记录失败：{error}")
+                self.append_log(f"读取截图记录失败：{error}")
                 self.trace = None
         if not entries:
             return
@@ -716,11 +756,14 @@ class DailyWindow(QMainWindow):
                 loaded = self.screenshot.load(path)
             if loaded:
                 event, stage = latest["事件"], latest["步骤"]
-                self.screenshot_kind.setText("点击目标" if target else "游戏截图")
+                if event == "预演":
+                    self.screenshot_kind.setText("预演截图")
+                else:
+                    self.screenshot_kind.setText("点击目标" if target else "游戏截图")
                 self.capture_note.setText(f"{event} · {stage}")
         status = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据") or
                        entry.get("事件") in {"运行暂停", "恢复运行"}), None)
-        if status and not self.worker.stopping:
+        if status and self.mode != "preview" and not self.worker.stopping:
             event, stage = status["事件"], status["步骤"]
             if event == "运行暂停":
                 self.stage.setText(f"{stage} · 请切回崩坏3窗口")
@@ -741,7 +784,7 @@ class DailyWindow(QMainWindow):
         except RuntimeError as error:
             self.overlay_blocked = True
             self.overlay.hide()
-            self.logs.appendPlainText(f"本轮无法显示游戏内日志。{error}")
+            self.append_log(f"本轮无法显示游戏内日志。{error}")
 
     def poll(self):
         if self.worker is None:
@@ -788,7 +831,10 @@ class DailyWindow(QMainWindow):
             if self.screenshot.original.isNull():
                 self.capture_note.setText("请查看右侧日志中的中止原因。")
         if self.mode in ("run", "debug") and self.run_result.terminal and self.history_text.toolTip():
-            self.logs.appendPlainText(self.history_text.toolTip())
+            self.append_log(self.history_text.toolTip())
+        if self.run_log is not None:
+            self.append_log(f"本轮结束 · 退出码 {exit_code}")
+            self.close_run_log()
         self.refresh_selection()
         if self.closing:
             self.close()
@@ -811,7 +857,7 @@ def application():
     return app
 
 
-def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=False):
+def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=None):
     app = application()
     window = DailyWindow(output=output, settings_file=settings_file, no_history=no_history)
     if steps is not None:
