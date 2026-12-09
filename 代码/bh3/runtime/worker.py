@@ -37,7 +37,7 @@ def restore_worker_output():
 
 
 def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=False, game_settings=None, resume=False,
-                     replay=None, no_history=FROZEN, record_dir=None, attach_only=False):
+                     replay=None, no_history=FROZEN, record_dir=None):
     args = [sys.executable]
     if not FROZEN:
         args.extend(("-B", "-X", "utf8", "-u", str(ENTRY_SCRIPT)))
@@ -45,9 +45,7 @@ def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=Fals
         return args + ["--replay-run", str(replay), "--cancel-file", str(flag)]
     if mode in ("debug", "run"):
         args.append("--" + mode)
-        if attach_only:
-            args.append("--attach-game")
-        elif game_settings is not None:
+        if game_settings is not None:
             args.extend(("--launch-game", "--game-settings", str(game_settings)))
     if no_history:
         args.append("--no-history")
@@ -72,7 +70,7 @@ def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=Fals
 
 class Worker:
     def __init__(self, mode, keys, commissions, *, output=None, monitor=False, game_settings=None, resume=False,
-                 replay=None, no_history=FROZEN, record_dir=None, attach_only=False):
+                 replay=None, no_history=FROZEN, record_dir=None):
         self.cancel_directory = tempfile.TemporaryDirectory(prefix="bh3-stop-")
         self.flag = Path(self.cancel_directory.name) / "stop"
         self.messages = SimpleQueue()
@@ -81,7 +79,7 @@ class Worker:
             self.process = subprocess.Popen(
                 worker_arguments(mode, keys, commissions, self.flag, output=output, monitor=monitor,
                                  game_settings=game_settings, resume=resume, replay=replay, no_history=no_history,
-                                 record_dir=record_dir, attach_only=attach_only),
+                                 record_dir=record_dir),
                 cwd=APP_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW,

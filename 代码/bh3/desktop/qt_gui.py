@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 
 from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY, STEPS
 from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
-from bh3.runtime.game_launch import STARTUP_UNAVAILABLE_EXIT
 from bh3.runtime.worker import Worker
 from bh3.storage.debug_trace import create_record_directory
 from bh3.storage.game_settings import load_game_path, read_settings, save_setting
@@ -531,7 +530,7 @@ class DailyWindow(QMainWindow):
             self.game_location.setToolTip(str(error))
             return
         if path is None:
-            self.game_location.setText("运行时自动识别当前游戏页面。")
+            self.game_location.setText("可从登录页、登录福利页或舰桥开始。")
         else:
             self.game_location.setText(f"已设置游戏路径 · {path.name}")
             self.game_location.setToolTip(str(path))
@@ -576,7 +575,7 @@ class DailyWindow(QMainWindow):
         if self.worker is not None:
             return
         keys = self.selected()
-        arguments = ["--gui", "--no-autostart", "--output", str(self.output), "--game-settings", str(self.settings_file)]
+        arguments = ["--gui", "--output", str(self.output), "--game-settings", str(self.settings_file)]
         arguments.append("--save-history" if self.save_history_check.isChecked() else "--no-history")
         if keys:
             arguments.extend(("--steps", *keys))
@@ -612,7 +611,7 @@ class DailyWindow(QMainWindow):
             except OSError as error:
                 self.logs.appendPlainText(f"关闭运行日志失败。{error}")
 
-    def start(self, mode, *, resume=False, replay=None, auto_start=False):
+    def start(self, mode, *, resume=False, replay=None):
         keys = self.selected()
         if self.worker is not None or (not keys and mode != "replay"):
             return
@@ -641,7 +640,7 @@ class DailyWindow(QMainWindow):
                 self.append_log(f"运行记录已创建 · {record_dir.name}")
             self.worker = Worker(mode, keys, self.commissions.value(), output=self.output, monitor=True,
                                  game_settings=self.settings_file, resume=resume, replay=replay,
-                                 no_history=record_dir is None, record_dir=record_dir, attach_only=auto_start)
+                                 no_history=record_dir is None, record_dir=record_dir)
         except OSError as error:
             self.set_status("启动失败", "error")
             self.stage.setText("未能启动运行程序")
@@ -662,8 +661,6 @@ class DailyWindow(QMainWindow):
             allow_foreground(self.worker.process.pid)
             if resume:
                 self.append_log("只运行剩余任务 · " + "、".join(STEP_BY_KEY[key].label for key in keys))
-            elif auto_start:
-                self.append_log("正在识别已打开的崩坏3和当前页面。")
             else:
                 self.append_log("正在连接崩坏3。游戏未打开时会尝试启动 BH3.exe。")
         self.refresh_selection()
@@ -725,9 +722,9 @@ class DailyWindow(QMainWindow):
         elif "秒内切到崩坏3窗口" in text and not self.worker.stopping:
             self.stage.setText("请切到崩坏3窗口")
             self.set_status("等待游戏", "active")
-        elif text.startswith("正在识别当前游戏页面") and not self.worker.stopping:
-            self.stage.setText("正在识别当前游戏页面")
-            self.set_status("识别页面", "active")
+        elif text.startswith("正在识别进入游戏入口") and not self.worker.stopping:
+            self.stage.setText("正在识别进入游戏入口")
+            self.set_status("等待进入游戏", "active")
         elif text.startswith(("正在启动 BH3.exe", "正在查找 BH3.exe", "等待崩坏3游戏窗口", "等待进入舰桥。",
                               "检测到崩坏3已运行", "已检测到游戏窗口", "已连接崩坏3窗口",
                               "游戏已打开，请完成当前提示")) and not self.worker.stopping:
@@ -839,7 +836,7 @@ class DailyWindow(QMainWindow):
             self.append_log(f"本轮结束 · 退出码 {exit_code}")
             self.close_run_log()
         self.refresh_selection()
-        if self.closing or exit_code == STARTUP_UNAVAILABLE_EXIT:
+        if self.closing:
             self.close()
 
     def closeEvent(self, event: QCloseEvent):
@@ -860,7 +857,7 @@ def application():
     return app
 
 
-def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=None, auto_start=True):
+def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=None):
     app = application()
     window = DailyWindow(output=output, settings_file=settings_file, no_history=no_history)
     if steps is not None:
@@ -868,6 +865,4 @@ def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_his
     if commissions:
         window.commissions.setValue(commissions)
     window.show()
-    if auto_start:
-        QTimer.singleShot(0, window, lambda: window.start("run", auto_start=True))
     return app.exec()

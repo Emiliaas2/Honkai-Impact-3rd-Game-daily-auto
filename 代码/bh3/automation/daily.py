@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from random import uniform
 import time
 
-from bh3.runtime.game_launch import StartupUnavailable
 from bh3.windows.win32 import PointerNotReady, PromptKeys, WIDTH, WindowNotReady, pressed, write_preview
 
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
@@ -23,7 +22,6 @@ BENEFIT_TABS = {"sign": (46, 62), "month": (46, 143)}
 MONTH_LOGIN_TAB = (46, 102)
 BENEFIT_TIMEOUT = 18
 LOGIN_TIMEOUT = 300
-STARTUP_MATCH_TIMEOUT = 10
 BRIDGE = {"任务": (34, 63), "邮件": (54, 169), "舰团": (458, 347), "家园": (573, 347), "出击": (626, 179)}
 HOME_GOLD_POINT = (190, 75)  # 30 号关键帧标记的中心。
 RECYCLE_FIRST = (69, 123)
@@ -33,32 +31,13 @@ EXPEDITION_OFFSETS = (0, 67, 134, 201)
 EXPEDITION_CLAIM = (501, 132)
 LEFT_MOUSE = 0x01
 F7, F8, F9, ESC = 0x76, 0x77, 0x78, 0x1B
-START_MAIN_PAGES = ("tasks", "tasks_other", "mail", "hall", "recycle", "pool", "contribution", "expedition", "materials")
-START_REWARD_PAGES = {
-    "reward_expedition": ("远征奖励确定", "expedition"),
-    "contribution_reward": ("舰团贡献奖励确定", "contribution"),
-    "pool_reward": ("舰团奖池奖励确定", "pool"),
-    "work_reward": ("打工奖励确定", "work"),
-    "reward_high": ("任务奖励确定", "tasks"),
-    "reward_medium": ("减负奖励确定", "materials"),
-}
-START_MANUAL_PAGES = {
-    "recycle_confirm": "舰团委托提交确认",
-    "recycle_reward": "放入舰团奖励池",
-    "expedition_dispatch": "远征派遣确认",
-    "work_dispatch": "打工派遣确认",
-    "reduce_confirm": "一键减负确认",
-}
+RESUME_MAIN_PAGES = ("tasks", "tasks_other", "hall", "recycle", "pool", "contribution", "expedition", "materials")
 
 
 @dataclass(frozen=True)
 class Action:
     label: str
     point: tuple[int, int] | None = None
-
-
-class WaitTimedOut(RuntimeError):
-    pass
 
 
 def changed_text(before, after, box):
@@ -131,7 +110,7 @@ class Daily:
             self.last = frame
         return frame
 
-    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, pause_on_window_loss=True):
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False):
         self.stage = label
         if self.trace:
             self.trace.record("等待界面", label)
@@ -142,10 +121,7 @@ class Daily:
             try:
                 frame = self.read(remember=not during_login)
             except WindowNotReady as error:
-                if pause_on_window_loss:
-                    self.wait_for_game_window(error)
-                else:
-                    time.sleep(0.22)
+                self.wait_for_game_window(error)
                 previous = None
                 continue
             current = next((i for i, check in enumerate(conditions) if check(frame)), None)
@@ -161,7 +137,7 @@ class Daily:
                 return current, frame
             previous = current
             time.sleep(0.22)
-        raise WaitTimedOut(f"等待{label}超时。")
+        raise RuntimeError(f"等待{label}超时。")
 
     def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False):
         _, frame = self.wait(label, condition, during_login=during_login)
@@ -313,69 +289,66 @@ class Daily:
         print(f"{label} · {result}" + (f" · {reason}" if reason else ""), flush=True)
 
     def start(self):
-        # 优先识别弹窗，避免弹窗背后的页面抢先匹配。
-        ready = {
-            "sign_reward": self.guard("sign_reward"),
-            "month_reward": self.guard("month_reward"),
-            **{page: self.guard(page, point=CONFIRM) for page in START_REWARD_PAGES},
-            "work_dispatch_unavailable": self.guard("work_dispatch_unavailable"),
-            **{page: self.guard(page) for page in START_MANUAL_PAGES},
-            **{page: self.guard(page) for page in ("bridge", "sign", "month", "login_event", "recommend_no_material")},
-            "recommend": self.guard("recommend", "recommend_home"),
-            **{page: self.guard(page, point=MAIN) for page in START_MAIN_PAGES},
-            **{page: self.guard(page, point=BACK) for page in ("home", "work")},
-        }
-        entry = {**ready, "login": self.guard("login")}
-        print("正在识别当前游戏页面。若停在未识别的弹窗或登录验证，请在游戏窗口处理。", flush=True)
-        auto_start = getattr(self.args, "attach_game", False)
-        try:
-            current, frame = self.wait("进入游戏入口或游戏内页面", *entry.values(),
-                                       timeout=STARTUP_MATCH_TIMEOUT if auto_start else LOGIN_TIMEOUT,
-                                       stable_for=1, during_login=True, pause_on_window_loss=not auto_start)
-        except WaitTimedOut as error:
-            if auto_start:
-                raise StartupUnavailable("自动启动未识别到可继续的游戏页面。") from error
-            raise
-        page = tuple(entry)[current]
-        if page == "login":
-            self.tap("进入游戏", ENTER_GAME, entry["login"], during_login=True)
-            self.last = None
-            current, frame = self.wait("登录后的页面", *ready.values(),
-                                       timeout=LOGIN_TIMEOUT, stable_for=2, during_login=True)
-            page = tuple(ready)[current]
-        if page in START_MANUAL_PAGES:
-            raise RuntimeError(f"当前停在「{START_MANUAL_PAGES[page]}」，请在游戏里处理后再运行。")
-        if page in START_REWARD_PAGES:
-            label, parent = START_REWARD_PAGES[page]
-            self.tap(label, CONFIRM, ready[page])
-            page = parent
-        if page == "work_dispatch_unavailable":
+        ready_pages = ("bridge", "sign", "month", "sign_reward", "month_reward", "login_event",
+                       "recommend_no_material")
+        pages = (*ready_pages, "login")
+        entry = [self.guard(page) for page in pages]
+        recovery = ()
+        if getattr(self.args, "resume", False):
+            if "expedition_rewards" in self.selected:
+                recovery = ("reward_expedition",)
+                entry.append(self.guard("reward_expedition"))
+            subpages = (*RESUME_MAIN_PAGES, "home", "work")
+            recovery += subpages
+            entry.extend(self.guard(page, point=MAIN if page in RESUME_MAIN_PAGES else BACK) for page in subpages)
+            if "fleet_contribution" in self.selected:
+                recovery += ("contribution_reward",)
+                entry.append(self.guard("contribution_reward", point=CONFIRM))
             if "work_dispatch" in self.selected:
+                recovery += ("work_dispatch_unavailable",)
+                entry.append(self.guard("work_dispatch_unavailable"))
+            print("正在识别当前游戏页面。若停在未识别的弹窗，请先在游戏中处理。", flush=True)
+        print("正在识别进入游戏入口。若游戏要求输入账号或完成验证，请在游戏窗口处理。", flush=True)
+        current, frame = self.wait("进入游戏入口或游戏内页面", *entry, timeout=LOGIN_TIMEOUT,
+                                   stable_for=1, during_login=True)
+        page = (pages + recovery)[current]
+        if page in recovery:
+            if page == "reward_expedition":
+                self.tap("远征奖励确定", CONFIRM, self.guard(page))
+                page = "expedition"
+            if page == "contribution_reward":
+                self.tap("舰团贡献奖励确定", CONFIRM, self.guard("contribution_reward", point=CONFIRM))
+                page = "contribution"
+            if page == "work_dispatch_unavailable":
                 self.execute_step("work_dispatch", self.cancel_unavailable_work)
                 self.selected -= {"work_dispatch"}
-            else:
-                self.tap("无可派遣打工，取消", WORK_DISPATCH_CANCEL, ready[page])
-            page = "work"
-        if page == "work":
-            self.tap("从打工返回家园", BACK, ready[page])
-            page = "home"
-        if page in START_MAIN_PAGES or page == "home":
-            self.tap("从当前页面返回舰桥", BACK if page == "home" else MAIN, ready[page])
-            self.wait("舰桥", ready["bridge"])
+                page = "work"
+            if page == "work":
+                self.tap("续跑前从打工返回家园", BACK, self.guard("work", point=BACK))
+                page = "home"
+            point = BACK if page == "home" else MAIN
+            self.tap("续跑前返回舰桥", point, self.guard(page, point=point))
+            self.wait("舰桥", entry[0])
             page = "bridge"
-        if page == "recommend":
-            self.tap("推荐页返回舰桥", RECOMMEND_HOME, ready[page])
-            self.wait("推荐页返回后的舰桥", ready["bridge"])
-            page = "bridge"
+        if page == "login":
+            self.tap("进入游戏", ENTER_GAME, self.guard("login"), during_login=True)
+            self.last = None
+            current, frame = self.wait("登录后的页面", *(self.guard(item) for item in ready_pages),
+                                       timeout=LOGIN_TIMEOUT, stable_for=2, during_login=True)
+            page = ready_pages[current]
         if page == "recommend_no_material":
             self.leave_recommendation()
             self.selected -= {"material_sweep"}
             page = "bridge"
         if page == "sign_reward":
+            if "sign" not in self.selected:
+                raise RuntimeError("当前停在签到奖励弹窗。请勾选每日签到，或在游戏里确认奖励。")
             return self.login_sign(pending_reward=True)
         if page == "sign" and not yellow(frame, BACK):
             return self.login_sign()
         if page == "month_reward" or (page == "month" and not yellow(frame, BACK)):
+            if page == "month_reward" and "month" not in self.selected:
+                raise RuntimeError("当前停在月卡奖励弹窗。请勾选月卡领取，或在游戏里确认奖励。")
             if "sign" in self.selected:
                 self.report_result("sign", "已跳过", "当前已在登录弹出的月卡页。")
             return self.login_month(pending_reward=page == "month_reward")
@@ -395,8 +368,6 @@ class Daily:
         if "sign" in self.selected:
             action = self.confirm_sign_reward if pending_reward else lambda: self.claim_sign(login_popup=True)
             self.execute_step("sign", action)
-        elif pending_reward:
-            self.confirm_sign_reward()
         if "month" in self.selected:
             month_tab = self.guard("sign", "month_login_tab")
             state, _ = self.wait("签到后的月卡、活动弹窗或舰桥", self.guard("month"), month_tab,
@@ -416,8 +387,6 @@ class Daily:
     def login_month(self, *, pending_reward=False):
         if "month" in self.selected:
             self.execute_step("month", self.confirm_month_reward if pending_reward else self.claim_month)
-        elif pending_reward:
-            self.confirm_month_reward()
         return self.finish_login_benefits("month")
 
     def finish_login_benefits(self, page):

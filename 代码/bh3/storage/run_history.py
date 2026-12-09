@@ -78,9 +78,7 @@ def latest_progress(output):
     progress = RunProgress()
     candidates = (directory for directory in output.glob("*")
                   if directory.name.startswith(("运行-", "调试-")) and (directory / "步骤.jsonl").is_file())
-    for directory in sorted(candidates, key=lambda path: path.name.split("-", 1)[-1], reverse=True):
-        entries = TraceReader(directory).entries()
-        if not any(entry.get("事件") == "启动退出" for entry in entries):
-            progress.consume(entries)
-            break
+    latest = max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
+    if latest is not None:
+        progress.consume(TraceReader(latest).entries())
     return progress
