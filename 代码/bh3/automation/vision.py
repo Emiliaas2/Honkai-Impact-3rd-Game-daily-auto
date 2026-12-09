@@ -261,7 +261,9 @@ class Vision:
             return match("sign") and self.has(image, "sign_header", dx=shift - self.sign_header_shift)
         if name == "sign_reward":
             x, y = SIGN_REWARD_CONFIRM
-            return match("sign_reward") and match("sign_reward_issued") and yellow(image, (x + 40, y))
+            # 日期与签到天数会改变居中提示行的宽度，后半句可能左右位移。
+            return (match("sign_reward") and yellow(image, (x + 40, y))
+                    and any(self.has(image, "sign_reward_issued", dx=dx) for dx in (0, -3, 3, -4, 4)))
         if name == "month":
             shift = MONTH_TAB_SHIFT if yellow(image, (28, 16)) else 0
             return self.has(image, "month", dy=shift) and match("month_offer")
