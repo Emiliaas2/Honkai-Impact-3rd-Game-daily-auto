@@ -10,7 +10,7 @@ BENEFIT_CLAIMS = {"sign": (388, 354), "month": (396, 350)}
 SIGN_REWARD_CONFIRM = (340, 282)
 MONTH_REWARD_CONFIRM = (340, 289)
 REWARD_CONFIRM = (340, 290)
-LOGIN_EVENT_CLOSE = (338, 352)
+LOGIN_EVENT_CLOSE = (658, 20)
 WORK_DISPATCH_CANCEL = (242, 329)
 TASKS_CATEGORY_POINT = (74, 72)
 TASKS_TAB_POINT = (74, 115)
@@ -56,6 +56,7 @@ REGIONS = {
     "mail_claim": (11, 545, 327, 109, 24, 20),
     "hall": (14, 510, 58, 144, 24, 19),
     "hall_menu": (14, 230, 337, 65, 19, 15),
+    "hall_contribution": (25, 483, 346, 34, 8, 14),
     "recycle": (21, 23, 57, 61, 20, 17),
     "recycle_first_card": (15, 45, 87, 48, 1, 25),
     "recycle_first_selected": (15, 29, 101, 6, 48, 19),
@@ -304,7 +305,8 @@ class Vision:
         if name == "login_event":
             return match("login_event") and match("login_event_close_icon")
         if name == "hall":
-            return match("hall") and match("hall_menu")
+            return match("hall_menu") and (match("hall")
+                                           or (match("hall_contribution") and yellow(image, (122, 18))))
         if name == "home":
             return match("home") and match("home_scene") and yellow(image, (28, 16))
         if name == "sign":

@@ -140,8 +140,12 @@ class Daily:
             time.sleep(0.22)
         raise RuntimeError(f"等待{label}超时。")
 
-    def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False):
-        _, frame = self.wait(label, condition, during_login=during_login)
+    def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
+            already_there=None):
+        guards = (condition, already_there) if already_there is not None else (condition,)
+        branch, frame = self.wait(label, *guards, during_login=during_login)
+        if branch == 1:
+            return
         if self.single_step and not confirmed:
             if self.trace:
                 self.trace.record("等待单步", label, frame, point)
@@ -154,7 +158,12 @@ class Daily:
                 if hold:
                     self.window.move_pointer(point)
                     time.sleep(0.15)
-                if not condition(self.read(remember=not during_login)):
+                frame = self.read(remember=not during_login)
+                if not condition(frame):
+                    if already_there is not None and already_there(frame):
+                        if self.trace:
+                            self.trace.record("点击前已到达目标界面", label, frame)
+                        return
                     raise RuntimeError(f"点击前界面已变化，停在{label}。")
                 check_cancel(self.args)
                 if spends and self.current_step and not self.resource_attempted:
@@ -411,8 +420,9 @@ class Daily:
             self.close_login_event()
 
     def close_login_event(self):
-        self.tap("关闭登录活动弹窗", LOGIN_EVENT_CLOSE, self.guard("login_event"))
-        self.wait("活动弹窗关闭后的舰桥", self.guard("bridge"), timeout=20)
+        bridge = self.guard("bridge")
+        self.tap("关闭登录活动弹窗", LOGIN_EVENT_CLOSE, self.guard("login_event"), already_there=bridge)
+        self.wait("活动弹窗关闭后的舰桥", bridge, timeout=20)
 
     def confirm_sign_reward(self):
         self.tap("签到奖励确定", SIGN_REWARD_CONFIRM, self.guard("sign_reward"))

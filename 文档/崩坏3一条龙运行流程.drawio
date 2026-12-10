@@ -443,7 +443,7 @@
         <mxCell id="login-111" parent="1" value="同时匹配底部「点击空白区域&lt;br&gt;关闭」和右上关闭图标。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#FFFFFF;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
           <mxGeometry x="275" y="1476" width="251" height="72" as="geometry" />
         </mxCell>
-        <mxCell id="login-112" parent="1" value="点击红框所示的底部区域，等待舰桥出现&lt;br&gt;。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F6F9FC;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
+        <mxCell id="login-112" parent="1" value="点击右上角「×」，等待舰桥出现。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F6F9FC;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
           <mxGeometry x="558" y="1476" width="332" height="72" as="geometry" />
         </mxCell>
         <mxCell id="login-113" parent="1" value="回到舰桥" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#EBF6EF;strokeColor=#CADFD0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#176449;fontStyle=0;">

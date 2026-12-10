@@ -141,8 +141,18 @@ class ReplayDaily(Daily):
         step = self.chunk.click.get("步骤", "")
         return F9 if F9 in keys and isinstance(step, str) and step.startswith("取消 ") else F8
 
-    def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False):
+    def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
+            already_there=None):
         del confirmed, hold, during_login
+        click = self.chunk.click
+        if already_there is not None and (click is None or click.get("步骤") != label):
+            try:
+                self.wait(label, already_there)
+            except ReplayGap:
+                pass
+            else:
+                print(f"已到达目标界面 · 跳过点击 {label}", flush=True)
+                return
         self.wait(label, condition)
         print(f"模拟点击 · {label} · {point}", flush=True)
         if self.chunk.click is None:
