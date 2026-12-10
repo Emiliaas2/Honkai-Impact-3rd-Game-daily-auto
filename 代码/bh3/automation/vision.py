@@ -220,7 +220,7 @@ def expedition_quota_edge(bgr):
             votes += min(blue, green) > 175 and min(blue, green) - red > 60
         if votes >= 2:
             return x
-    return 197
+    return None  # 看不到青色条时无法区分额度耗尽与画面遮挡。
 
 
 def tab_ink(image, box, dx=0, dy=0):

@@ -65,7 +65,7 @@ class GameLogOverlay(QWidget):
             elif event == "任务结果":
                 self.action = f"{entry.get('结果', '')} · {step}"
                 self.phase = entry.get("原因", "")
-                self.tone = "warning_text" if entry.get("结果") == "待核对" else "success_text"
+                self.tone = "warning_text" if entry.get("结果") in ("待核对", "部分完成") else "success_text"
             elif event == "中止":
                 self.task = f"中止 · {step}"
                 self.phase = entry.get("原因", "请查看运行记录")

@@ -21,12 +21,42 @@ def choose_executable(settings_file: Path, check_stop, report):
         report("正在查找 BH3.exe。")
     result = find_game(cancel=check_stop)
     check_stop()
+    if result.timed_out:
+        raise RuntimeError("查找 BH3.exe 超时，请在右上角「游戏路径」手动选择并保存。")
     if len(result.matches) == 1:
         return result.matches[0].path
     if result.matches:
         raise RuntimeError("找到了多个 BH3.exe，请在右上角「游戏路径」选择并保存要使用的程序。")
-    prefix = "查找 BH3.exe 超时" if result.timed_out else "找不到 BH3.exe"
-    raise RuntimeError(f"{prefix}，请在右上角「游戏路径」手动添加。")
+    raise RuntimeError("找不到 BH3.exe，请在右上角「游戏路径」手动添加。")
+
+
+def verify_executable(executable: Path):
+    """保存的路径和自动搜索结果在启动前都要重新校验。"""
+    failure = "无法验证 BH3.exe 的游戏目录或米哈游数字签名。请检查游戏路径，或手动启动游戏后再连接。"
+    if executable.name.casefold() != "bh3.exe" or not executable.with_name("BH3_Data").is_dir():
+        raise RuntimeError(failure)
+    # 路径作为数据传递，避免把文件名拼接进 PowerShell 命令。
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    script = """
+        $ErrorActionPreference = 'Stop'
+        Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1"
+        $sig = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:BH3_VERIFY_PATH
+        if ($sig.Status -ne 'Valid') { exit 1 }
+        $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
+        if ($publisher -cne 'miHoYo Co.,Ltd.') { exit 1 }
+        [Console]::WriteLine('verified')
+    """
+    try:
+        result = subprocess.run(
+            [str(shell), "-NoProfile", "-NonInteractive", "-Command", script],
+            env={**os.environ, "BH3_VERIFY_PATH": str(executable)}, timeout=20,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(failure) from error
+    if result.returncode or result.stdout.strip() != b"verified":
+        raise RuntimeError(failure)
 
 
 def open_game(executable: Path):
@@ -52,6 +82,9 @@ def launch_or_attach(settings_file: Path, check_stop, report, *, timeout=90):
     launched = None
     if not games:
         executable = choose_executable(settings_file, check_stop, report)
+        check_stop()
+        report("正在验证 BH3.exe 的游戏目录和数字签名。")
+        verify_executable(executable)
         check_stop()
         games = running_games()
         if not games:

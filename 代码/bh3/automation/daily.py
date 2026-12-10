@@ -29,6 +29,7 @@ RECYCLE_FIRST = (69, 123)
 RECYCLE_SUBMIT = (503, 345)
 TIER_OFFSETS = (-179, -119, -59, 0, 59)
 EXPEDITION_OFFSETS = (0, 67, 134, 201)
+MIN_QUOTA_DROP = 3  # 补充样本 63 → 64，额度条从 336 缩至 333。
 EXPEDITION_CLAIM = (501, 132)
 LEFT_MOUSE = 0x01
 F7, F8, F9, ESC = 0x76, 0x77, 0x78, 0x1B
@@ -52,6 +53,13 @@ def changed_text(before, after, box):
             new = min(after[i:i + 3]) > 170
             changes += old != new
     return changes >= 12
+
+
+def expedition_stamina_used(before, after):
+    previous = expedition_quota_edge(before)
+    current = expedition_quota_edge(after)
+    return (previous is not None and current is not None and previous - current >= MIN_QUOTA_DROP
+            and changed_text(before, after, (355, 12, 51, 17)))
 
 
 class Daily:
@@ -346,19 +354,21 @@ class Daily:
             current, frame = self.wait("登录后的页面", *(self.guard(item) for item in ready_pages),
                                        timeout=LOGIN_TIMEOUT, stable_for=2, during_login=True)
             page = ready_pages[current]
+        while page in ("sign_reward", "month_reward") and page.removesuffix("_reward") not in self.selected:
+            print("游戏已打开，请完成当前提示。请手动确认未勾选的福利奖励，确认后自动继续。", flush=True)
+            following = [item for item in ready_pages if item != page]
+            current, frame = self.wait("手动确认福利奖励", *(self.guard(item) for item in following),
+                                       timeout=LOGIN_TIMEOUT, stable_for=1, during_login=True)
+            page = following[current]
         if page == "recommend_no_material":
             self.leave_recommendation()
             self.selected -= {"material_sweep"}
             page = "bridge"
         if page == "sign_reward":
-            if "sign" not in self.selected:
-                raise RuntimeError("当前停在签到奖励弹窗。请勾选每日签到，或在游戏里确认奖励。")
             return self.login_sign(pending_reward=True)
         if page == "sign" and not yellow(frame, BACK):
             return self.login_sign()
         if page == "month_reward" or (page == "month" and not yellow(frame, BACK)):
-            if page == "month_reward" and "month" not in self.selected:
-                raise RuntimeError("当前停在月卡奖励弹窗。请勾选月卡领取，或在游戏里确认奖励。")
             if "sign" in self.selected:
                 self.report_result("sign", "已跳过", "当前已在登录弹出的月卡页。")
             return self.login_month(pending_reward=page == "month_reward")
@@ -380,8 +390,14 @@ class Daily:
             self.execute_step("sign", action)
         if "month" in self.selected:
             month_tab = self.guard("sign", "month_login_tab")
+            manual = "sign" not in self.selected
+            if manual and not month_tab(self.last):
+                print("游戏已打开，请完成当前提示。未勾选签到，请手动处理签到页，随后自动继续。", flush=True)
             state, _ = self.wait("签到后的月卡、活动弹窗或舰桥", self.guard("month"), month_tab,
-                                 self.guard("login_event"), self.guard("bridge"), timeout=BENEFIT_TIMEOUT)
+                                 self.guard("login_event"), self.guard("bridge"), self.guard("month_reward"),
+                                 timeout=LOGIN_TIMEOUT if manual else BENEFIT_TIMEOUT)
+            if state == 4:
+                return self.login_month(pending_reward=True)
             if state == 1:
                 self.tap("切换到月卡福利", MONTH_LOGIN_TAB, month_tab)
             if state < 2:
@@ -411,8 +427,15 @@ class Daily:
     def wait_for_login_bridge(self, page):
         bridge = self.guard("bridge")
         event = self.guard("login_event")
-        back = self.guard(page, point=BACK)
-        state, _ = self.wait("登录福利后的舰桥、活动弹窗或福利页", bridge, event, back, timeout=20)
+
+        def back(image):
+            return yellow(image, BACK) and any(self.v.page(image, key) for key in BENEFIT_TABS)
+
+        manual = page not in self.selected or (page == "sign" and "month" not in self.selected)
+        if manual and not (bridge(self.last) or event(self.last) or back(self.last)):
+            print("游戏已打开，请完成当前提示。若停在未勾选的福利页，请手动处理，随后自动继续。", flush=True)
+        state, _ = self.wait("登录福利后的舰桥、活动弹窗或福利页", bridge, event, back,
+                             timeout=LOGIN_TIMEOUT if manual else 20)
         if state == 2:
             self.tap("关闭登录福利页", BACK, back)
             state, _ = self.wait("关闭福利后的舰桥或活动弹窗", bridge, event, timeout=20)
@@ -541,25 +564,28 @@ class Daily:
             return (first_selected(image) and self.v.has(image, "recycle_submit")
                     and yellow(image, RECYCLE_SUBMIT))
 
-        for _ in range(self.args.commissions):
+        for submitted in range(self.args.commissions):
+            progress = f"已提交 {submitted}/{self.args.commissions} 次。"
+            stopped = "部分完成" if submitted else "已跳过"
             _, before = self.wait("回收委托列表", self.guard("recycle"))
             if not first_card(before):
-                print("回收委托列表没有识别到第一个材料。", flush=True)
-                break
+                self.report_result("commissions", "待核对", progress + "未识别到第一个材料。")
+                return
             if not first_selected(before):
                 self.tap("选中第一个回收材料", RECYCLE_FIRST, first_card)
                 _, before = self.wait("第一个回收材料已选中", first_selected)
             if not can_submit(before):
-                print("第一个回收材料当前不可提交。", flush=True)
-                break
+                self.report_result("commissions", stopped, progress + "第一个材料不可提交，跳过剩余委托。")
+                return
             self.tap("打开回收委托确认", RECYCLE_SUBMIT, can_submit)
             if not self.confirm_resource("提交当前委托", confirm, (429, 298), (248, 298)):
                 self.wait("取消后的回收委托列表", self.guard("recycle"))
-                self.report_result("commissions", "已跳过", "单步调试中取消了后续提交。")
-                break
+                self.report_result("commissions", stopped, progress + "单步调试中取消了后续提交。")
+                return
             self.tap("放入舰团奖励池", (340, 292), self.guard("recycle_reward", point=(340, 292)))
             self.wait("委托剩余次数更新", lambda image: self.v.page(image, "recycle")
                       and changed_text(before, image, (624, 343, 31, 21)))
+        self.report_result("commissions", "已完成", f"已提交 {self.args.commissions} 次。")
 
     def fleet(self):
         self.bridge("舰团")
@@ -690,18 +716,15 @@ class Daily:
             return
 
         active_before = active_count(frame)
-        quota_before = expedition_quota_edge(frame)
 
         def listed(image):
             return expedition(image) and not dialog(image) and active_count(image) > active_before
 
         def stamina_used(image):
-            return (expedition(image) and not dialog(image)
-                    and quota_before - expedition_quota_edge(image) >= 5
-                    and changed_text(frame, image, (355, 12, 51, 17)))
+            return expedition(image) and not dialog(image) and expedition_stamina_used(frame, image)
 
         try:
-            result, _ = self.wait("远征派遣结果", listed, stamina_used)
+            result, _ = self.wait("远征派遣结果", listed, stamina_used, stable_for=0.45)
         except (RuntimeError, OSError) as error:
             reason = str(error)
             if self.last is not None and dialog(self.last):

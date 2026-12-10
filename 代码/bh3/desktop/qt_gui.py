@@ -479,12 +479,12 @@ class DailyWindow(QMainWindow):
     def refresh_run_result(self):
         result = self.run_result
         self.history_text.setVisible(result.selection is not None)
-        completed = result.with_result("已完成", "已跳过")
+        completed = result.with_result("已完成", "部分完成", "已跳过")
         pending = result.with_result("待核对") if result.terminal else ()
         remaining = result.remaining
         self.history_text.setText(f"已处理 {len(completed)} 项 · 待核对 {len(pending)} 项 · 可续跑 {len(remaining)} 项")
         groups = (("已完成", result.with_result("已完成")), ("已跳过", result.with_result("已跳过")),
-                  ("待核对", pending), ("可续跑", remaining))
+                  ("部分完成", result.with_result("部分完成")), ("待核对", pending), ("可续跑", remaining))
         self.history_text.setToolTip("\n".join(f"{title} · " + "、".join(STEP_BY_KEY[key].label for key in keys)
                                                for title, keys in groups if keys))
 
@@ -743,7 +743,7 @@ class DailyWindow(QMainWindow):
         self.overlay.consume(entries)
         self.run_result.consume(entries)
         self.refresh_run_result()
-        self.progress.setValue(len(self.run_result.with_result("已完成", "已跳过")))
+        self.progress.setValue(len(self.run_result.with_result("已完成", "部分完成", "已跳过")))
         self.progress_text.setText(f"{self.progress.value()} / {self.total_steps} 已处理")
         latest = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据")), None)
         if latest:

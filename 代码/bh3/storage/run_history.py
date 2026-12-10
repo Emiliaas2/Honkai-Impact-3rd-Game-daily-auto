@@ -56,7 +56,7 @@ class RunProgress:
                 continue
             if event == "准备确认资源":
                 self.results[key] = "待核对"
-            elif event == "任务结果" and entry.get("结果") in ("已完成", "已跳过", "待核对", "中止"):
+            elif event == "任务结果" and entry.get("结果") in ("已完成", "部分完成", "已跳过", "待核对", "中止"):
                 result = entry["结果"]
                 # 旧版月卡在领取后特意暂停取样，新版可从已知奖励弹窗续跑。
                 if (key == "month" and result == "待核对"

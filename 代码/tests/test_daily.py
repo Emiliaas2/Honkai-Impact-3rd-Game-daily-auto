@@ -1,0 +1,90 @@
+"""仅使用仓库样本和模拟输入，不连接游戏。"""
+
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from bh3.automation.daily import Daily, LOGIN_TIMEOUT, expedition_stamina_used
+from bh3.automation.vision import Vision
+from bh3.paths import DEFAULT_FRAMES
+from bh3.storage.run_history import RunProgress
+from bh3.windows.win32 import Images
+
+
+class DailyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        images = Images()
+        images.__enter__()
+        cls.addClassCleanup(images.__exit__, None, None, None)
+        cls.vision = Vision(DEFAULT_FRAMES)
+
+    def daily(self, *steps):
+        args = SimpleNamespace(steps=steps, commissions=2)
+        daily = Daily(self.vision, None, None, args, Mock())
+        daily.tap = Mock()
+        return daily
+
+    def test_expedition_samples(self):
+        before, after = (Images.from_file(next((DEFAULT_FRAMES / "补充样本").glob(f"{n} *.png")), None)
+                         for n in (63, 64))
+        self.assertTrue(expedition_stamina_used(before, after))
+        self.assertFalse(expedition_stamina_used(after, before))
+        self.assertFalse(expedition_stamina_used(before, bytes(len(after))))
+        with patch("bh3.automation.daily.expedition_quota_edge", side_effect=[336, 334, 336, 333]):
+            self.assertFalse(expedition_stamina_used(before, after))
+            self.assertFalse(expedition_stamina_used(before, before))
+
+    def test_unselected_popups_wait_for_manual_input(self):
+        for number in (2, 3, 4, 5):
+            with self.subTest(number=number):
+                daily = self.daily("home_gold")
+                frames = iter([self.vision.read(number), self.vision.read(7)])
+
+                def wait(label, *conditions, timeout, **kwargs):
+                    self.assertEqual(timeout, LOGIN_TIMEOUT)
+                    daily.last = next(frames)
+                    return next(i for i, check in enumerate(conditions) if check(daily.last)), daily.last
+
+                daily.wait = wait
+                self.assertTrue(daily.start())
+                daily.tap.assert_not_called()
+
+    def test_month_only_can_switch_tab(self):
+        daily = self.daily("month")
+        daily.last = self.vision.read(2)
+        daily.wait = Mock(return_value=(1, daily.last))
+        daily.login_month = Mock()
+        daily.login_sign()
+        daily.tap.assert_called_once()
+        daily.login_month.assert_called_once_with()
+
+    def test_commission_results(self):
+        ready = self.vision.read(15)
+        missing = self.vision.read(18)
+        for frames, confirmations, result in (
+            ([missing], [], "待核对"),
+            ([ready] * 2, [False], "已跳过"),
+            ([ready] * 4, [True, False], "部分完成"),
+            ([ready] * 4, [True, True], "已完成"),
+        ):
+            with self.subTest(result=result):
+                daily = self.daily("commissions")
+                daily.wait = Mock(side_effect=[(0, frame) for frame in frames])
+                daily.confirm_resource = Mock(side_effect=confirmations)
+                daily.execute_step("commissions", daily.commissions)
+                entry = daily.trace.record.call_args.kwargs
+                self.assertEqual(entry["结果"], result)
+                progress = RunProgress()
+                progress.consume([{"事件": "本轮计划", "模式": "run", "任务": ["commissions"], "委托上限": 2},
+                                  {"事件": "任务结果", **entry}, {"事件": "中止"}])
+                self.assertEqual(progress.results["commissions"], result)
+                self.assertFalse(progress.remaining)
+
+    def test_unavailable_commission(self):
+        daily = self.daily("commissions")
+        daily.wait = Mock(return_value=(0, self.vision.read(15)))
+        with patch("bh3.automation.daily.yellow", return_value=False):
+            daily.execute_step("commissions", daily.commissions)
+        daily.tap.assert_not_called()
+        self.assertEqual(daily.trace.record.call_args.kwargs["结果"], "已跳过")
