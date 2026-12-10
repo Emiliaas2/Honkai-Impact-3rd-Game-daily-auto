@@ -56,7 +56,7 @@ VSVersionInfo(
 $bundle = @(
     '-B', '-m', 'PyInstaller', '--noconfirm', '--onedir', '--windowed', '--uac-admin', '--noupx', '--log-level', 'WARN',
     '--name', 'BH3Daily', '--distpath', $dist, '--workpath', (Join-Path $buildRootPath 'work'),
-    '--specpath', $buildRootPath, '--paths', (Join-Path $code '.gui-deps'), '--icon', $icon,
+    '--specpath', $buildRootPath, '--icon', $icon,
     '--version-file', $versionFile,
     '--add-data', "${icon}:资源",
     '--add-data', "$(Join-Path $code 'bh3/desktop/qt_theme.qss'):bh3/desktop"
@@ -89,9 +89,14 @@ print("EXE manifest: requireAdministrator")
 
 $priorPythonPath = $env:PYTHONPATH
 try {
-    if ($PyInstallerPath) {
-        $env:PYTHONPATH = (Resolve-Path -LiteralPath $PyInstallerPath).Path
-    }
+    $paths = @()
+    if ($PyInstallerPath) { $paths += (Resolve-Path -LiteralPath $PyInstallerPath).Path }
+    $guiDeps = Join-Path $code '.gui-deps'
+    if (Test-Path -LiteralPath $guiDeps -PathType Container) { $paths += $guiDeps }
+    if ($priorPythonPath) { $paths += $priorPythonPath }
+    $env:PYTHONPATH = $paths -join [IO.Path]::PathSeparator
+    & $Python -B -X utf8 (Join-Path $PSScriptRoot 'check_build.py')
+    if ($LASTEXITCODE -ne 0) { throw "构建依赖版本检查失败，退出码 $LASTEXITCODE。" }
     & $Python @bundle
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller 失败，退出码 $LASTEXITCODE。" }
     $checkManifest | & $Python -B -X utf8 - $exe

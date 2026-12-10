@@ -1,16 +1,17 @@
 """Qt 子进程管理、日志、截图和运行进度。"""
 
 from base64 import b64decode
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from queue import Empty
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QFile, QUrl
 from PySide6.QtGui import QCloseEvent, QDesktopServices
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from bh3.automation.steps import STEP_BY_KEY
 from bh3.runtime.worker import Worker
+from bh3.storage.cleanup import cleanup_candidates, recycle_records
 from bh3.storage.debug_trace import create_record_directory
 from bh3.storage.run_history import RunProgress, TraceReader
 from bh3.windows.win32 import allow_foreground
@@ -115,6 +116,40 @@ class RunController:
                 self.append_log(f"运行记录位于 {self.output}")
         except OSError as error:
             self.append_log(str(error))
+
+    def cleanup_records(self):
+        if self.worker is not None:
+            return
+        if not QFile.supportsMoveToTrash():
+            QMessageBox.warning(self, "清理记录", "系统不支持移入回收站，未清理任何记录。")
+            return
+        days, ok = QInputDialog.getInt(self, "清理记录", "保留最近多少天的记录？", 30, 1, 3650)
+        if not ok:
+            return
+        cutoff = datetime.now() - timedelta(days=days)
+        try:
+            records = cleanup_candidates(self.output, cutoff)
+            if not records:
+                QMessageBox.information(self, "清理记录", "没有符合条件的旧记录。")
+                return
+            size = sum(record.size for record in records) / 1024**2
+            prompt = QMessageBox(self)
+            prompt.setWindowTitle("清理记录")
+            prompt.setText(f"将 {days} 天前的 {len(records)} 份记录移入回收站？约 {size:.2f} MB。")
+            prompt.setInformativeText("保留最近一次运行或调试、尚未结束和待核对的记录。可展开详情查看目录。")
+            prompt.setDetailedText("\n".join(str(record.path) for record in records))
+            confirm = prompt.addButton("移入回收站", QMessageBox.ButtonRole.DestructiveRole)
+            cancel = prompt.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+            prompt.setDefaultButton(cancel)
+            prompt.exec()
+            if prompt.clickedButton() != confirm or self.worker is not None:
+                return
+            moved = recycle_records(self.output, cutoff, records, lambda path: QFile.moveToTrash(str(path))[0])
+            self.append_log(f"已将 {moved} 份旧记录移入回收站。")
+            if moved != len(records):
+                self.append_log(f"有 {len(records) - moved} 份记录已变化或无法移入回收站，已跳过。")
+        except OSError as error:
+            QMessageBox.warning(self, "清理记录", f"无法访问运行记录。{error}")
 
     def open_replay(self):
         if self.worker is not None:

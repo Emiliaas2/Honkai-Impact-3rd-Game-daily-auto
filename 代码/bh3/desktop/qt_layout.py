@@ -355,12 +355,17 @@ class DailyLayout(QMainWindow):
         self.records.clicked.connect(self.open_records)
         self.replay_button = button("回放记录", "quiet")
         self.replay_button.clicked.connect(self.open_replay)
+        self.cleanup_button = button("清理记录", "quiet")
+        self.cleanup_button.setToolTip("按保留天数筛选，确认后将旧记录移入回收站。")
+        self.cleanup_button.clicked.connect(self.cleanup_records)
         for entry in (self.preview_button, self.debug_button, self.run_button, self.stop_button):
             row.addWidget(entry)
         row.addStretch()
-        note = label("单步 F7 指向  ·  F8 确认  ·  F9 跳过  ·  Esc 中止", "muted")
+        note = label("F7 指向 · F8 确认 · F9 跳过 · Esc 中止", "muted")
+        note.setWordWrap(True)
         row.addWidget(note)
         row.addWidget(self.replay_button)
         row.addWidget(self.records)
+        row.addWidget(self.cleanup_button)
         layout.addLayout(row)
         return bar

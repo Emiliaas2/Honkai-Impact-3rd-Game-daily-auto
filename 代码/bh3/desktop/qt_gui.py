@@ -166,6 +166,7 @@ class DailyWindow(RunController, DailyLayout):
         self.stop_button.setEnabled(busy and not self.worker.stopping)
         self.save_history_check.setEnabled(not busy)
         self.records.setEnabled(not busy)
+        self.cleanup_button.setEnabled(not busy)
         self.replay_button.setEnabled(not busy)
         self.game_path_button.setEnabled(not busy)
         self.admin_button.setEnabled(not busy)

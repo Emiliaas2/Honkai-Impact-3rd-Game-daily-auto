@@ -1,5 +1,6 @@
 """从运行记录读取本轮任务结论及可续跑项目。"""
 
+from datetime import datetime
 import json
 
 from .task_presets import TaskSelection
@@ -74,11 +75,26 @@ class RunProgress:
         return self.with_result(None, "中止") if self.terminal == "中止" else ()
 
 
+def record_time(directory):
+    fields = directory.name.split("-", 3)
+    if len(fields) < 3 or len(fields[1]) != 8 or len(fields[2]) != 6:
+        return None
+    try:
+        return datetime.strptime(f"{fields[1]}-{fields[2]}", "%Y%m%d-%H%M%S")
+    except ValueError:
+        return None
+
+
+def latest_record(output):
+    candidates = (directory for directory in output.glob("*")
+                  if directory.name.startswith(("运行-", "调试-")) and record_time(directory) is not None
+                  and (directory / "步骤.jsonl").is_file())
+    return max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
+
+
 def latest_progress(output):
     progress = RunProgress()
-    candidates = (directory for directory in output.glob("*")
-                  if directory.name.startswith(("运行-", "调试-")) and (directory / "步骤.jsonl").is_file())
-    latest = max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
+    latest = latest_record(output)
     if latest is not None:
         progress.consume(TraceReader(latest).entries())
     return progress

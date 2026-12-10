@@ -1,6 +1,9 @@
 ﻿#ifndef AppFiles
   #error 请通过 build.ps1 指定待打包目录
 #endif
+#if VER != EncodeVer(6,7,4)
+  #error 请使用 Inno Setup 6.7.4 构建安装包
+#endif
 #ifndef ReleaseVersion
   #error 请通过 build.ps1 从 VERSION 读取发布版本
 #endif
