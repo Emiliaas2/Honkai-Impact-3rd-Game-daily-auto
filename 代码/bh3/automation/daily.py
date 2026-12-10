@@ -6,11 +6,12 @@ import time
 
 from bh3.windows.win32 import PointerNotReady, PromptKeys, WIDTH, WindowNotReady, pressed, write_preview
 
+from .expedition import read_expedition
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
 from .vision import (
     BENEFIT_CLAIMS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME, RECOMMEND_MATERIAL_POINT,
     REWARD_CONFIRM, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, WORK_DISPATCH_CANCEL,
-    daily_reward_available, daily_reward_target, expedition_quota_edge, login_preview, yellow,
+    daily_reward_available, daily_reward_target, login_preview, yellow,
 )
 
 
@@ -29,7 +30,6 @@ RECYCLE_FIRST = (69, 123)
 RECYCLE_SUBMIT = (503, 345)
 TIER_OFFSETS = (-179, -119, -59, 0, 59)
 EXPEDITION_OFFSETS = (0, 67, 134, 201)
-MIN_QUOTA_DROP = 3  # 补充样本 63 → 64，额度条从 336 缩至 333。
 EXPEDITION_CLAIM = (501, 132)
 LEFT_MOUSE = 0x01
 F7, F8, F9, ESC = 0x76, 0x77, 0x78, 0x1B
@@ -53,13 +53,6 @@ def changed_text(before, after, box):
             new = min(after[i:i + 3]) > 170
             changes += old != new
     return changes >= 12
-
-
-def expedition_stamina_used(before, after):
-    previous = expedition_quota_edge(before)
-    current = expedition_quota_edge(after)
-    return (previous is not None and current is not None and previous - current >= MIN_QUOTA_DROP
-            and changed_text(before, after, (355, 12, 51, 17)))
 
 
 class Daily:
@@ -137,7 +130,7 @@ class Daily:
             now = self.running_time()
             if current != previous:
                 since = now
-            elif current is not None and now - since >= stable_for:
+            elif current is not None and now - since >= (stable_for(frame) if callable(stable_for) else stable_for):
                 if during_login and self.v.page(frame, "login"):
                     frame = login_preview(frame)
                 self.last = frame
@@ -710,28 +703,52 @@ class Daily:
         if not can_dispatch(frame):
             self.report_result("expedition_dispatch", "已跳过", "当前没有识别到可开始远征的状态。")
             return
-        self.tap("一键远征", (616, 353), can_dispatch)
+        before = read_expedition(frame)
+        if before is None:
+            raise RuntimeError("无法读取派遣前的体力和远征额度，未点击一键远征。")
+        active_before = active_count(frame)
+        print(f"远征派遣前 · {before}，远征中 {active_before} 项。", flush=True)
+        self.tap("一键远征", (616, 353), lambda image: can_dispatch(image) and read_expedition(image) == before)
         if not self.confirm_resource("远征派遣", dialog, (446, 336), (222, 336)):
             self.report_result("expedition_dispatch", "已跳过", "单步调试中取消了派遣。")
             return
 
-        active_before = active_count(frame)
+        after = None
+        active_after = None
 
-        def listed(image):
-            return expedition(image) and not dialog(image) and active_count(image) > active_before
+        def confirmed(image):
+            nonlocal after, active_after
+            if not expedition(image) or dialog(image):
+                after = active_after = None
+                return False
+            previous = after
+            after = read_expedition(image)
+            active_after = active_count(image)
+            # 数字变化时重新计时，列表增加也不能覆盖消耗不一致。
+            return (after is not None and before.spent(after) is not None
+                    and (previous is None or before.spent(previous) is None or previous == after))
 
-        def stamina_used(image):
-            return expedition(image) and not dialog(image) and expedition_stamina_used(frame, image)
+        def stability(image):
+            # 新增项目佐证数字，未看到新增时多等两帧，防止过渡画面误判。
+            return 0.45 if active_count(image) > active_before else 0.9
+
+        def summary():
+            counts = f"远征中 {active_before} → {active_after} 项。" if active_after is not None else ""
+            return f"派遣前{before}。派遣后{after or '读数不完整'}。{counts}"
 
         try:
-            result, _ = self.wait("远征派遣结果", listed, stamina_used, stable_for=0.45)
+            self.wait("远征派遣结果", confirmed, stable_for=stability)
         except (RuntimeError, OSError) as error:
-            reason = str(error)
+            reason = f"{error} {summary()}"
             if self.last is not None and dialog(self.last):
                 reason += " 最后一张截图仍显示派遣确认框。"
+            elif after is not None and before.spent(after) is None:
+                reason += f" 体力差值 {before.stamina - after.stamina}，额度差值 {before.quota - after.quota}，未通过消耗校验。"
             self.report_result("expedition_dispatch", "待核对", reason)
             raise RuntimeError(f"远征派遣结果待核对。{reason}") from error
-        reason = "列表出现新的远征中项目。" if result == 0 else "确认框已关闭，体力读数和今日远征额度均已更新。"
+        reason = f"{summary()}体力和额度均消耗 {before.spent(after)} 点。"
+        if active_after > active_before:
+            reason += "列表也出现了新的远征中项目。"
         self.report_result("expedition_dispatch", "已完成", reason)
 
     def work_rewards(self):

@@ -4,7 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from bh3.automation.daily import Daily, LOGIN_TIMEOUT, expedition_stamina_used
+from bh3.automation.daily import Daily, LOGIN_TIMEOUT
+from bh3.automation.expedition import Reading, read_expedition
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
@@ -18,6 +19,8 @@ class DailyTests(unittest.TestCase):
         images.__enter__()
         cls.addClassCleanup(images.__exit__, None, None, None)
         cls.vision = Vision(DEFAULT_FRAMES)
+        cls.before, cls.after = (Images.from_file(next((DEFAULT_FRAMES / "补充样本").glob(f"{n} *.png")), None)
+                                 for n in (63, 64))
 
     def daily(self, *steps):
         args = SimpleNamespace(steps=steps, commissions=2)
@@ -26,14 +29,63 @@ class DailyTests(unittest.TestCase):
         return daily
 
     def test_expedition_samples(self):
-        before, after = (Images.from_file(next((DEFAULT_FRAMES / "补充样本").glob(f"{n} *.png")), None)
-                         for n in (63, 64))
-        self.assertTrue(expedition_stamina_used(before, after))
-        self.assertFalse(expedition_stamina_used(after, before))
-        self.assertFalse(expedition_stamina_used(before, bytes(len(after))))
-        with patch("bh3.automation.daily.expedition_quota_edge", side_effect=[336, 334, 336, 333]):
-            self.assertFalse(expedition_stamina_used(before, after))
-            self.assertFalse(expedition_stamina_used(before, before))
+        before, after = map(read_expedition, (self.before, self.after))
+        self.assertEqual(before, Reading(61, 240, 240, 480))
+        self.assertEqual(after, Reading(29, 240, 208, 480))
+        self.assertEqual(before.spent(after), 32)
+        self.assertIsNone(after.spent(before))
+        self.assertIsNone(before.spent(before))
+        self.assertIsNone(before.spent(Reading(30, 240, 208, 480)))
+        self.assertIsNone(before.spent(Reading(29, 250, 208, 480)))
+        self.assertIsNone(before.spent(Reading(29, 240, 208, 490)))
+
+    def test_unreadable_expedition_does_not_spend(self):
+        for x, y, width, height in ((358, 15, 11, 11), (335, 62, 6, 10)):
+            covered = bytearray(self.before)
+            for row in range(y, y + height):
+                start = (row * 680 + x) * 3
+                covered[start:start + width * 3] = bytes(width * 3)
+            self.assertIsNone(read_expedition(covered))
+
+        # 34 号仅保留派遣按钮和页面特征，读数已遮挡。
+        frame = self.vision.read(34)
+        self.assertIsNone(read_expedition(frame))
+        daily = self.daily("expedition_dispatch")
+        daily.wait = Mock(return_value=(0, frame))
+        with self.assertRaisesRegex(RuntimeError, "未点击"):
+            daily.expedition_dispatch()
+        daily.tap.assert_not_called()
+
+    def test_expedition_requires_equal_spending_even_with_new_rows(self):
+        for increased, stamina in ((False, 29), (True, 29), (True, 30), (True, None)):
+            with self.subTest(increased=increased, stamina=stamina):
+                daily = self.daily("expedition_dispatch")
+                daily.confirm_resource = Mock(return_value=True)
+                daily.v = Mock(wraps=self.vision)
+                daily.v.has.side_effect = lambda image, name, dy: (
+                    name == "expedition_new" or (increased and image is self.after and dy == 0)
+                )
+                readings = {self.before: Reading(61, 240, 240, 480),
+                            self.after: Reading(stamina, 240, 208, 480) if stamina is not None else None}
+
+                def wait(label, condition, **kwargs):
+                    frame = self.before if label == "远征派遣状态" else self.after
+                    if condition(frame):
+                        if frame is self.after:
+                            self.assertEqual(kwargs["stable_for"](frame), 0.45 if increased else 0.9)
+                        return 0, frame
+                    raise RuntimeError("等待超时")
+
+                daily.wait = wait
+                with patch("bh3.automation.daily.read_expedition", side_effect=readings.get):
+                    if stamina != 29:
+                        with self.assertRaisesRegex(RuntimeError, "待核对"):
+                            daily.expedition_dispatch()
+                    else:
+                        daily.expedition_dispatch()
+                entry = daily.trace.record.call_args.kwargs
+                self.assertEqual(entry["结果"], "已完成" if stamina == 29 else "待核对")
+                self.assertIn("远征中 0 → " + str(int(increased)), entry["原因"])
 
     def test_unselected_popups_wait_for_manual_input(self):
         for number in (2, 3, 4, 5):

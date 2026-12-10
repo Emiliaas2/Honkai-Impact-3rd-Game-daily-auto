@@ -210,19 +210,6 @@ def daily_reward_target(bgr):
     return next((point for point in DAILY_REWARD_POINTS if daily_reward_available(bgr, point)), None)
 
 
-def expedition_quota_edge(bgr):
-    """返回远征每日可用体力条的青色末端。"""
-    for x in range(514, 197, -1):
-        votes = 0
-        for y in (66, 67, 68):
-            offset = (y * WIDTH + x) * 3
-            blue, green, red = bgr[offset:offset + 3]
-            votes += min(blue, green) > 175 and min(blue, green) - red > 60
-        if votes >= 2:
-            return x
-    return None  # 看不到青色条时无法区分额度耗尽与画面遮挡。
-
-
 def tab_ink(image, box, dx=0, dy=0):
     """比较文字轮廓，兼容标签选中、未选中与弹窗压暗。"""
     x, y, width, height = box
