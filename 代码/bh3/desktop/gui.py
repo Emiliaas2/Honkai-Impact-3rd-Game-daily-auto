@@ -5,7 +5,7 @@ from ctypes import wintypes as w
 import os
 from queue import Empty
 
-from bh3.automation.steps import DEFAULT_STEPS, STEPS
+from bh3.automation.steps import STEPS
 from bh3.paths import APP_ICON, DEFAULT_OUTPUT
 from bh3.runtime.worker import Worker
 from bh3.windows.win32 import bind, gdi, user
@@ -141,7 +141,7 @@ class Window:
                 reward_index += 1
             ident = 200 + i
             self.checks[step.key] = self.control("BUTTON", step.label, (x, y, 348, 25), TAB | 3, ident)
-            send(self.checks[step.key], SET_CHECK, int(step.key in DEFAULT_STEPS), 0)
+            send(self.checks[step.key], SET_CHECK, 1, 0)
         self.control("STATIC", "委托上限", (461, 257, 90, 25))
         self.control("EDIT", "1", (549, 253, 54, 27), TAB | 0x2000, COUNT, extra=0x200)
         send(self.controls[COUNT], 0x00C5, 1, 0)
@@ -252,8 +252,10 @@ class Window:
             self.output.mkdir(parents=True, exist_ok=True)
             os.startfile(self.output)
         elif ident in (RESTORE, CLEAR) and not self.worker:
-            for key, handle in self.checks.items():
-                send(handle, SET_CHECK, int(ident == RESTORE and key in DEFAULT_STEPS), 0)
+            for handle in self.checks.values():
+                send(handle, SET_CHECK, int(ident == RESTORE), 0)
+            if ident == RESTORE:
+                set_text(self.controls[COUNT], "1")
             self.refresh()
         elif ident >= 200:
             self.refresh()

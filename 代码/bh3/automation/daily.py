@@ -747,9 +747,11 @@ class Daily:
             self.tap("出击页材料远征", SORTIE_MATERIAL_POINT, sortie_entry)
         else:
             self.tap("推荐页材料远征", RECOMMEND_MATERIAL_POINT, materials_entry)
-        _, frame = self.wait("材料活动", self.guard("materials"))
-        if self.v.has(frame, "reduce_button"):
-            self.tap("打开日常减负", (612, 351), self.guard("materials", "reduce_button"))
+        materials = self.guard("materials")
+        ready = lambda image: materials(image) and self.v.reduce_available(image)
+        state, frame = self.wait("材料活动", ready, materials, stable_for=0.65)
+        if state == 0:
+            self.tap("打开日常减负", (612, 351), ready)
             if self.confirm_resource("材料远征减负", self.guard("reduce_confirm"), (340, 281), (511, 81)):
                 self.tap("减负奖励确定", CONFIRM, self.guard("reward_medium", point=CONFIRM))
                 self.wait("减负后体力更新", lambda image: self.v.page(image, "materials")
@@ -757,8 +759,8 @@ class Daily:
             else:
                 self.report_result("material_sweep", "已跳过", "单步调试中取消了减负。")
         else:
-            self.report_result("material_sweep", "已跳过", "一键减负按钮当前不可用。")
-        self.tap("材料活动主菜单", MAIN, self.guard("materials"))
+            self.report_result("material_sweep", "已跳过", "未识别到可用的一键减负按钮。")
+        self.tap("材料活动主菜单", MAIN, materials)
 
     def leave_recommendation(self):
         self.tap("推荐页返回舰桥", RECOMMEND_HOME, self.guard("recommend_no_material"))

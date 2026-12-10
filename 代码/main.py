@@ -227,7 +227,7 @@ def preview_action(vision, image, selection=None):
         ("home", "检查家园金币", HOME_GOLD_POINT if vision.has(image, "gold") else (430, 354)),
         ("work", "检查打工奖励", (625, 361) if vision.has(image, "work_claim") else BACK),
         ("recommend", "推荐页材料远征", RECOMMEND_MATERIAL_POINT),
-        ("materials", "材料活动", (612, 351) if vision.has(image, "reduce_button") else MAIN),
+        ("materials", "材料活动", (612, 351) if vision.reduce_available(image) else MAIN),
     ):
         if vision.page(image, page):
             return Action(label, point)
@@ -278,6 +278,8 @@ def inspect_frame(args, vision):
     image = Images.from_file(args.inspect_frame.resolve(), None)
     action = preview_action(vision, image)
     print(f"页面判断：{action.label}")
+    if args.template == "reduce_button" and vision.page(image, "materials"):
+        print(f"一键减负入口：{'已识别' if vision.reduce_available(image) else '未识别'}")
     if args.template and args.template not in vision.patterns:
         raise ValueError(f"找不到模板 {args.template}")
     candidates = []

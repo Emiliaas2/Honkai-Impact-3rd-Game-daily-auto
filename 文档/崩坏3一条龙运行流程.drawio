@@ -77,7 +77,7 @@
         <mxCell id="overview-21" parent="1" value="&lt;b style=&quot;font-size:19px&quot;&gt;待核对&lt;/b&gt;&lt;br&gt;&lt;br&gt;已准备确认消耗，结果暂不明确，留给用户核验。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#FFF0EC;strokeColor=#E8C0B9;fontFamily=Microsoft YaHei;fontSize=15;fontColor=#9D3C42;fontStyle=0;">
           <mxGeometry x="1204" y="484" width="350" height="88" as="geometry" />
         </mxCell>
-        <mxCell id="overview-22" parent="1" value="按左侧任务清单决定本轮执行范围。签到、月卡及多数领奖项默认勾选。&lt;br&gt;体力领取和四项消耗资源的操作需要单独勾选，也可用包含这些项目的预设。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F5F8FB;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=17;fontColor=#13263A;fontStyle=0;">
+        <mxCell id="overview-22" parent="1" value="图形界面默认勾选全部 13 项任务，舰团委托上限为 1 次。&lt;br&gt;在左侧取消勾选或载入预设，可调整本轮执行范围。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F5F8FB;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=17;fontColor=#13263A;fontStyle=0;">
           <mxGeometry x="64" y="622" width="1134" height="89" as="geometry" />
         </mxCell>
         <UserObject id="overview-23" label="中止、待核对与续跑" link="data:page/id,recovery">

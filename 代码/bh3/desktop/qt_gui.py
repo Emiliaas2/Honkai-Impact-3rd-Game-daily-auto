@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
-from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY, STEPS
+from bh3.automation.steps import STEP_BY_KEY, STEPS
 from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import Worker
 from bh3.storage.debug_trace import create_record_directory
@@ -434,7 +434,7 @@ class DailyWindow(QMainWindow):
         self.refresh_selection()
 
     def apply_defaults(self):
-        self.set_selection(DEFAULT_STEPS)
+        self.set_selection(STEP_BY_KEY)
         self.commissions.setValue(1)
 
     def refresh_presets(self):

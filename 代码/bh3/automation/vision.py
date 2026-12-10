@@ -21,6 +21,7 @@ DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339
 SIGN_HEADER_SHIFT = 30  # 带「返回」按钮的福利页标题比登录弹窗靠右。
 MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
 EXPEDITION_TAB_BOXES = ((605, 48, 36, 19), (605, 89, 36, 20))  # 碎片、材料标签文字
+REDUCE_LABEL_BOX = (574, 341, 76, 18)
 
 
 # 坐标都相对 680×382 的识别画布。编号对应工作区的标记图片。
@@ -259,6 +260,7 @@ class Vision:
                 region = (number, x + self.sign_header_shift, y, width, height, limit)
             self.patterns[name] = Pattern(image, region)
         self.expedition_tab_masks = tuple(tab_ink(versions[33], box) for box in EXPEDITION_TAB_BOXES)
+        self.reduce_label_mask = tab_ink(versions[47], REDUCE_LABEL_BOX)
 
     def read(self, number):
         if number not in self.files:
@@ -267,6 +269,23 @@ class Vision:
 
     def has(self, image, state, dx=0, dy=0):
         return self.patterns[state].matches(image, dx, dy)
+
+    def reduce_available(self, image):
+        """匹配按钮文字轮廓，并确认上沿有启用时的青色底色。"""
+        cyan = 0
+        for y in (341, 342, 343):
+            for x in (590, 610, 630):
+                offset = (y * WIDTH + x) * 3
+                blue, green, red = image[offset:offset + 3]
+                cyan += blue >= 182 and green >= 145 and green - red >= 85
+        if cyan < 4 or not self.reduce_label_mask:
+            return False
+        for dx in (0, -1, 1, -2, 2):
+            for dy in (0, -1, 1, -2, 2):
+                actual = tab_ink(image, REDUCE_LABEL_BOX, dx=dx, dy=dy)
+                if len(self.reduce_label_mask & actual) >= 0.55 * len(self.reduce_label_mask | actual):
+                    return True
+        return False
 
     def expedition_tabs(self, image):
         for box, expected in zip(EXPEDITION_TAB_BOXES, self.expedition_tab_masks):
