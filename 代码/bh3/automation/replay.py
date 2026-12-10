@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from bh3.storage.run_history import RunProgress, TraceReader
 from bh3.windows.win32 import Images
 
-from .daily import Daily, F8, F9
+from .daily import Daily
+from .targets import F8, F9
 from .steps import STEP_BY_KEY, check_cancel
 
 

@@ -11,16 +11,17 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from bh3.automation.daily import (
-    Action, BACK, BENEFIT_TABS, BRIDGE, CONFIRM, Daily, ENTER_GAME, EXPEDITION_CLAIM,
-    EXPEDITION_OFFSETS, HOME_GOLD_POINT, MAIN, MONTH_LOGIN_TAB, RECYCLE_FIRST, RECYCLE_SUBMIT, TIER_OFFSETS,
-    WORK_DISPATCH_CONFIRM,
+from bh3.automation.daily import Daily
+from bh3.automation.preview import preview_action
+from bh3.automation.regression import check_samples
+from bh3.automation.targets import (
+    BACK, BRIDGE, CONFIRM, ENTER_GAME, EXPEDITION_CLAIM, HOME_GOLD_POINT, MAIN, RECYCLE_SUBMIT, WORK_DISPATCH_CONFIRM,
 )
-from bh3.automation.steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, check_cancel, selected_steps
+from bh3.automation.steps import STEP_BY_KEY, check_cancel, selected_steps
 from bh3.automation.vision import (
     BENEFIT_CLAIMS, DAILY_REWARD_POINTS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME,
     RECOMMEND_MATERIAL_POINT, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, TASKS_CATEGORY_POINT,
-    WORK_DISPATCH_CANCEL, Vision, daily_reward_target, login_preview, yellow,
+    WORK_DISPATCH_CANCEL, Vision, login_preview,
 )
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
@@ -129,131 +130,6 @@ def arguments():
     return args
 
 
-def preview_action(vision, image, selection=None):
-    if vision.page(image, "sortie_material_entry"):
-        if selection is not None and "material_sweep" not in selection:
-            return Action("当前为出击页，材料远征减负未勾选")
-        return Action("出击页材料远征", SORTIE_MATERIAL_POINT)
-    if vision.page(image, "recommend_no_material"):
-        return Action("推荐页无材料远征，返回舰桥", RECOMMEND_HOME)
-    if vision.page(image, "login_event"):
-        return Action("关闭登录活动弹窗", LOGIN_EVENT_CLOSE)
-    if vision.page(image, "sign_reward"):
-        if selection is not None and "sign" not in selection:
-            return Action("当前为签到奖励弹窗，签到项目未勾选")
-        return Action("签到奖励已发放，点击确定", SIGN_REWARD_CONFIRM)
-    if vision.page(image, "month_reward"):
-        if selection is not None and "month" not in selection:
-            return Action("当前为月卡奖励弹窗，月卡领取未勾选")
-        return Action("月卡水晶 ×60，点击确定", MONTH_REWARD_CONFIRM)
-    if vision.page(image, "bridge"):
-        entry = "舰团"
-        if selection is not None:
-            if "early_tasks" in selection:
-                entry = "任务"
-            elif selection & FLEET_STEPS:
-                entry = "舰团"
-            elif selection & HOME_STEPS:
-                entry = "家园"
-            elif "material_sweep" in selection:
-                entry = "出击"
-            elif "daily_rewards" in selection:
-                entry = "任务"
-            else:
-                return Action("当前已在舰桥，本轮未经过登录福利页。")
-        return Action(f"舰桥已匹配，所选流程下一步为{entry}", BRIDGE[entry])
-    if selection and "commissions" in selection and vision.page(image, "recycle"):
-        if vision.has(image, "recycle_first_card") and not vision.has(image, "recycle_first_selected"):
-            return Action("选中第一个回收材料", RECYCLE_FIRST)
-        if (vision.has(image, "recycle_first_selected") and vision.has(image, "recycle_submit")
-                and yellow(image, RECYCLE_SUBMIT)):
-            return Action("打开回收委托确认", RECYCLE_SUBMIT)
-        return Action("第一个回收材料当前不可提交")
-    for page in BENEFIT_TABS:
-        if vision.page(image, page):
-            label = STEP_BY_KEY[page].label
-            has_back = yellow(image, BACK)
-            if page == "sign" and not has_back:
-                next_month = selection is not None and "month" in selection and vision.has(image, "month_login_tab")
-                if selection is not None and "sign" not in selection:
-                    if next_month:
-                        return Action("切换到月卡福利", MONTH_LOGIN_TAB)
-                    return Action("当前为登录签到弹窗，签到项目未勾选")
-                state = vision.benefit_state(image, page)
-                if state == "claim":
-                    return Action("登录签到可领取", BENEFIT_CLAIMS[page])
-                if state == "done":
-                    if next_month:
-                        return Action("暂无可领签到，切换月卡", MONTH_LOGIN_TAB)
-                    return Action("登录签到暂无可领奖励")
-                return Action("登录签到按钮状态待识别")
-            # 实时预演遵循勾选项和签到优先的顺序，离线诊断只描述当前页。
-            if selection is not None and page == "month" and has_back and "sign" in selection:
-                return Action("先切换到每日签到", BENEFIT_TABS["sign"])
-            if selection is not None and page not in selection:
-                if page == "sign" and "month" in selection:
-                    return Action("切换到月卡福利", BENEFIT_TABS["month"])
-                if has_back:
-                    return Action("关闭登录福利页", BACK)
-                return Action(label + "未勾选")
-            state = vision.benefit_state(image, page)
-            if state == "claim":
-                return Action("月卡领取 ×60" if page == "month" else label + "可领取", BENEFIT_CLAIMS[page])
-            if state is None:
-                return Action(label + "按钮状态待识别")
-            if page == "sign" and (selection is None or "month" in selection):
-                return Action("暂无可领签到，切换月卡", BENEFIT_TABS["month"])
-            if state == "inactive":
-                return Action("未识别到有效月卡", BACK if has_back else None)
-            return Action(label + "暂无可领奖励", BACK if has_back else None)
-    for page, label, point in (
-        ("login", "进入游戏", ENTER_GAME),
-        ("mail", "邮件一键领取入口待实测", (606, 345)),
-        ("recycle_confirm", "提交委托确认", (429, 298)),
-        ("recycle_reward", "放入舰团奖励池", (340, 292)),
-        ("hall", "舰团大厅：委托回收", (266, 353)),
-        ("recycle", "打开舰团奖池", (636, 123)),
-        ("pool", "检查舰团奖池", (485, 344) if vision.has(image, "pool_claim") else BACK),
-        ("pool_reward", "舰团奖池奖励确定", CONFIRM),
-        ("contribution_reward", "舰团贡献奖励确定", CONFIRM),
-        ("reward_expedition", "远征奖励确定", CONFIRM),
-        ("expedition_dispatch", "远征派遣确认", (446, 336)),
-        ("work_reward", "打工奖励确定", CONFIRM),
-        ("work_dispatch_unavailable", "无可派遣打工，取消并返回舰桥", WORK_DISPATCH_CANCEL),
-        ("work_dispatch", "打工派遣确认", WORK_DISPATCH_CONFIRM),
-        ("reduce_confirm", "日常减负确认", (340, 281)),
-        ("reward_medium", "材料减负奖励确定", CONFIRM),
-        ("reward_high", "任务奖励确定", CONFIRM),
-        ("home", "检查家园金币", HOME_GOLD_POINT if vision.has(image, "gold") else (430, 354)),
-        ("work", "检查打工奖励", (625, 361) if vision.has(image, "work_claim") else BACK),
-        ("recommend", "推荐页材料远征", RECOMMEND_MATERIAL_POINT),
-        ("materials", "材料活动", (612, 351) if vision.reduce_available(image) else MAIN),
-    ):
-        if vision.page(image, page):
-            return Action(label, point)
-    if vision.page(image, "contribution"):
-        for offset in TIER_OFFSETS:
-            if vision.has(image, "tier_reached", dy=offset) and not vision.has(image, "tier_done", dy=offset):
-                return Action("舰团贡献可领档位", (39, 286 + offset))
-        return Action("舰团贡献暂无可领档位", MAIN)
-    if vision.page(image, "tasks"):
-        if vision.has(image, "tasks_claim"):
-            return Action("作战任务一键领取", (623, 63))
-        point = daily_reward_target(image)
-        if point is not None:
-            return Action("每日历练值奖励", point)
-        return Action("作战任务主菜单", MAIN)
-    point = vision.task_tab_target(image)
-    if point is not None:
-        return Action("切换到作战任务", point)
-    if vision.page(image, "expedition"):
-        for offset in EXPEDITION_OFFSETS:
-            if vision.has(image, "expedition_claim", dy=offset):
-                return Action("领取已完成远征", (EXPEDITION_CLAIM[0], EXPEDITION_CLAIM[1] + offset))
-        return Action("远征列表", (616, 353) if vision.has(image, "expedition_new") else BACK)
-    return Action("当前画面未匹配。请核对窗口和页面。")
-
-
 def offline(args, vision):
     failed = []
     numbers = args.preview_frames or list(FIXTURES)
@@ -267,9 +143,11 @@ def offline(args, vision):
             print(f"{number:02d} 未识别 {expected}")
         elif args.preview_frames:
             write_preview(args.output / f"{number:02d} {label}.png", image, point)
+    if args.check_frames:
+        failed.extend(check_samples(vision, args.frames / "补充样本"))
     if failed:
         raise RuntimeError("关键帧识别未通过：" + ", ".join(f"{n:02d}" for n in failed))
-    print(f"已验证 {len(numbers)} 张关键帧。")
+    print(f"已验证 {len(numbers)} 张关键帧" + ("和 9 张补充样本。" if args.check_frames else "。"))
     if args.preview_frames:
         print(f"点击预览图：{args.output}")
 

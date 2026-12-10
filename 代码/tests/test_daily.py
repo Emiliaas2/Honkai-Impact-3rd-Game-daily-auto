@@ -4,8 +4,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from bh3.automation.daily import Daily, LOGIN_TIMEOUT
+from bh3.automation.daily import Daily
 from bh3.automation.expedition import Reading, read_expedition
+from bh3.automation.targets import LOGIN_TIMEOUT
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
@@ -77,7 +78,7 @@ class DailyTests(unittest.TestCase):
                     raise RuntimeError("等待超时")
 
                 daily.wait = wait
-                with patch("bh3.automation.daily.read_expedition", side_effect=readings.get):
+                with patch("bh3.automation.home.read_expedition", side_effect=readings.get):
                     if stamina != 29:
                         with self.assertRaisesRegex(RuntimeError, "待核对"):
                             daily.expedition_dispatch()
@@ -136,7 +137,7 @@ class DailyTests(unittest.TestCase):
     def test_unavailable_commission(self):
         daily = self.daily("commissions")
         daily.wait = Mock(return_value=(0, self.vision.read(15)))
-        with patch("bh3.automation.daily.yellow", return_value=False):
+        with patch("bh3.automation.fleet.yellow", return_value=False):
             daily.execute_step("commissions", daily.commissions)
         daily.tap.assert_not_called()
         self.assertEqual(daily.trace.record.call_args.kwargs["结果"], "已跳过")

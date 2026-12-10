@@ -1,0 +1,276 @@
+"""实机等待、点击、单步控制和任务结果记录。"""
+
+import time
+from random import uniform
+
+from bh3.windows.win32 import WIDTH, PointerNotReady, PromptKeys, WindowNotReady, pressed, write_preview
+
+from .steps import STEP_BY_KEY, check_cancel, selected_steps
+from .targets import BRIDGE, CONFIRM, ESC, F7, F8, F9, LEFT_MOUSE
+from .vision import login_preview, yellow
+
+
+def changed_text(before, after, box):
+    """检验读数文字的像素结构是否变化，适用于固定背景的数字区域。"""
+    x, y, w, h = box
+    changes = 0
+    for row in range(y, y + h):
+        for column in range(x, x + w):
+            i = (row * WIDTH + column) * 3
+            old = min(before[i:i + 3]) > 170
+            new = min(after[i:i + 3]) > 170
+            changes += old != new
+    return changes >= 12
+
+
+class Interaction:
+    log = staticmethod(print)
+
+    def __init__(self, vision, window, output, args, trace=None):
+        self.v = vision
+        self.window = window
+        self.output = output
+        self.args = args
+        self.selected = selected_steps(args)
+        self.trace = trace
+        self.single_step = getattr(args, "debug", False)
+        self.last = None
+        self.stage = "启动"
+        self.current_step = None
+        self.step_reported = False
+        self.resource_attempted = False
+        self.paused_seconds = 0.0
+
+    def guard(self, page, pattern=None, point=None):
+        return lambda frame: self.v.page(frame, page) and (
+            pattern is None or self.v.has(frame, pattern)
+        ) and (point is None or yellow(frame, point))
+
+    def check_stop(self):
+        check_cancel(self.args)
+        if pressed(ESC):
+            raise RuntimeError("已按 Esc 中止。")
+
+    def running_time(self):
+        return time.monotonic() - self.paused_seconds
+
+    def wait_for_game_window(self, error, *, waiting_for_key=False):
+        started = time.monotonic()
+        self.log(f"已暂停 · {self.stage} · 请切回崩坏3窗口。", flush=True)
+        if self.trace:
+            self.trace.record("运行暂停", self.stage, 原因=str(error))
+        while True:
+            self.check_stop()
+            try:
+                self.window.checked_bounds()
+            except WindowNotReady:
+                pass
+            else:
+                if not pressed(LEFT_MOUSE):
+                    break
+            time.sleep(0.15)
+        elapsed = time.monotonic() - started
+        self.paused_seconds += elapsed
+        if self.trace:
+            self.trace.record("恢复运行", self.stage, 暂停毫秒=round(elapsed * 1000), 等待确认=waiting_for_key)
+        self.log(f"已恢复 · {self.stage}", flush=True)
+
+    def read(self, *, remember=True):
+        self.check_stop()
+        frame = self.window.capture()
+        if remember:
+            self.last = frame
+        return frame
+
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False):
+        self.stage = label
+        if self.trace:
+            self.trace.record("等待界面", label)
+        since = self.running_time()
+        deadline = since + timeout
+        previous = None
+        while self.running_time() < deadline:
+            try:
+                frame = self.read(remember=not during_login)
+            except WindowNotReady as error:
+                self.wait_for_game_window(error)
+                previous = None
+                continue
+            current = next((i for i, check in enumerate(conditions) if check(frame)), None)
+            now = self.running_time()
+            if current != previous:
+                since = now
+            elif current is not None and now - since >= (stable_for(frame) if callable(stable_for) else stable_for):
+                if during_login and self.v.page(frame, "login"):
+                    frame = login_preview(frame)
+                self.last = frame
+                if self.trace:
+                    self.trace.record("界面匹配", label, frame, 匹配分支=current + 1)
+                return current, frame
+            previous = current
+            time.sleep(0.22)
+        raise RuntimeError(f"等待{label}超时。")
+
+    def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
+            already_there=None):
+        guards = (condition, already_there) if already_there is not None else (condition,)
+        branch, frame = self.wait(label, *guards, during_login=during_login)
+        if branch == 1:
+            return
+        if self.single_step and not confirmed:
+            if self.trace:
+                self.trace.record("等待单步", label, frame, point)
+            self.log(f"下一步 {label} {point}。F7 指向目标，F8 点击，Esc 中止。", flush=True)
+            self.wait_key(label, condition, point, keys=(F7, F8), timeout=300, during_login=during_login)
+        pointer_retries = 0
+        while True:
+            already_attempted = self.resource_attempted
+            try:
+                if hold:
+                    self.window.move_pointer(point)
+                    time.sleep(0.15)
+                frame = self.read(remember=not during_login)
+                if not condition(frame):
+                    if already_there is not None and already_there(frame):
+                        if self.trace:
+                            self.trace.record("点击前已到达目标界面", label, frame)
+                        return
+                    raise RuntimeError(f"点击前界面已变化，停在{label}。")
+                check_cancel(self.args)
+                if spends and self.current_step and not self.resource_attempted:
+                    if self.trace:
+                        self.trace.record("准备确认资源", label, point=point, 任务键=self.current_step)
+                    self.resource_attempted = True
+                if hold:
+                    self.window.click(point, hold=hold)
+                else:
+                    self.window.click(point)
+            except WindowNotReady as error:
+                # 窗口或定位异常只会在发送鼠标按键前抛出。
+                self.resource_attempted = already_attempted
+                self.wait_for_game_window(error)
+            except PointerNotReady as error:
+                self.resource_attempted = already_attempted
+                if pointer_retries == 2:
+                    raise
+                pointer_retries += 1
+                if self.trace:
+                    self.trace.record("重新定位鼠标", label, point=point, 原因=str(error))
+                time.sleep(0.18)
+            else:
+                break
+        delay = uniform(2, 4)
+        if self.trace:
+            detail = {"按压毫秒": round(hold * 1000)} if hold else {}
+            self.trace.record("已点击", label, point=point, 点击后等待毫秒=round(delay * 1000), **detail)
+        self.log(f"点击 {label}", flush=True)
+        deadline = self.running_time() + delay
+        while (remaining := deadline - self.running_time()) > 0:
+            self.check_stop()
+            try:
+                self.window.checked_bounds()
+            except WindowNotReady as error:
+                self.wait_for_game_window(error)
+                continue
+            time.sleep(min(remaining, 0.15))
+
+    def wait_key(self, label, condition, point, *, keys, timeout, during_login=False):
+        deadline = self.running_time() + timeout
+        while self.running_time() < deadline:
+            try:
+                self.window.checked_bounds()
+                with PromptKeys(keys) as keyboard:
+                    unmatched_since = None
+                    while self.running_time() < deadline:
+                        frame = self.read(remember=not during_login)
+                        new = keyboard.poll()
+                        if not condition(frame):
+                            now = self.running_time()
+                            if unmatched_since is None:
+                                unmatched_since = now
+                            if now - unmatched_since >= 0.6:
+                                raise RuntimeError(f"等待确认时界面已改变，停在{label}。")
+                            time.sleep(0.09)
+                            continue
+                        unmatched_since = None
+                        if F9 in new:
+                            return F9
+                        if F7 in new:
+                            self.preview_pointer(label, point, login_preview(frame) if during_login else frame)
+                        elif F8 in new:
+                            return F8
+                        time.sleep(0.09)
+            except WindowNotReady as error:
+                self.wait_for_game_window(error, waiting_for_key=True)
+        raise RuntimeError(f"{label}等待确认超时。")
+
+    def preview_pointer(self, label, point, frame):
+        try:
+            self.window.move_pointer(point)
+        except PointerNotReady as error:
+            if self.trace:
+                self.trace.record("指向失败", label, frame, point, 原因=str(error))
+            self.log(str(error), flush=True)
+        else:
+            if self.trace:
+                self.trace.record("指向目标", label, frame, point)
+            self.log(f"鼠标已移到 {label}，按 F8 点击。", flush=True)
+
+    def confirm_resource(self, label, condition, point, cancel):
+        if not self.single_step:
+            # 检查按钮文字右侧的底色，避免点到灰色的确认按钮。
+            button_fill = (point[0] + 35, point[1])
+            self.tap("自动确认 " + label, point, lambda image: condition(image) and yellow(image, button_fill), spends=True)
+            return True
+
+        _, frame = self.wait(label, condition)
+        if self.trace:
+            self.trace.record("等待资源确认", label, frame, point)
+        elif not getattr(self.args, "no_history", False):
+            self.output.mkdir(parents=True, exist_ok=True)
+            write_preview(self.output / "当前资源确认.png", frame, point)
+        self.log(f"{label}。F7 指向目标，F8 确认消耗，F9 跳过，Esc 中止。", flush=True)
+        key = self.wait_key(label, condition, point, keys=(F7, F8, F9), timeout=300)
+        if key == F9:
+            self.tap("取消 " + label, cancel, condition, confirmed=True)
+            return False
+        self.tap(label, point, condition, confirmed=True, spends=True)
+        return True
+
+    def bridge(self, entry):
+        self.tap("舰桥 " + entry, BRIDGE[entry], self.guard("bridge"))
+
+    def dismiss_reward(self, page, label):
+        point = (340, 292) if page == "recycle_reward" else CONFIRM
+        # 远征奖励页本身已经校验确认按钮和远征标签。
+        check = self.guard(page, point=None if page == "reward_expedition" else point)
+        self.tap(label, point, check)
+
+    def execute_step(self, key, action):
+        self.current_step = key
+        self.step_reported = False
+        self.resource_attempted = False
+        label = STEP_BY_KEY[key].label
+        self.log(f"执行 {label}", flush=True)
+        if self.trace:
+            self.trace.record("执行项目", label, 任务键=key)
+        try:
+            action()
+        except (RuntimeError, OSError, KeyboardInterrupt) as error:
+            if not self.step_reported:
+                result = "待核对" if self.resource_attempted else "中止"
+                self.report_result(key, result, str(error) or "键盘中断")
+            raise
+        else:
+            if not self.step_reported:
+                self.report_result(key, "已完成")
+        finally:
+            self.current_step = None
+
+    def report_result(self, key, result, reason=""):
+        label = STEP_BY_KEY[key].label
+        if self.trace:
+            self.trace.record("任务结果", label, 任务键=key, 结果=result, 原因=reason)
+        if key == self.current_step:
+            self.step_reported = True
+        self.log(f"{label} · {result}" + (f" · {reason}" if reason else ""), flush=True)

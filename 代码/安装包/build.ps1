@@ -64,6 +64,11 @@ $bundle = @(
 foreach ($frame in $frames) {
     $bundle += @('--add-data', "$($frame.FullName):标记图片")
 }
+foreach ($number in 59..67) {
+    $samples = @(Get-ChildItem -LiteralPath (Join-Path $project '标记图片/补充样本') -Filter "$number *.png" -File)
+    if ($samples.Count -ne 1) { throw "补充样本 $number 缺失或重复。" }
+    $bundle += @('--add-data', "$($samples[0].FullName):标记图片/补充样本")
+}
 $bundle += Join-Path $code 'main.py'
 
 $exe = Join-Path $application 'BH3Daily.exe'

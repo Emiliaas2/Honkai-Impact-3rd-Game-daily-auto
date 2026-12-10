@@ -1,0 +1,72 @@
+"""在单张图片上验证任务顺序、点击保护及补充样本。"""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from bh3.automation.interaction import Interaction
+from bh3.automation.preview import preview_action
+from bh3.automation.regression import check_samples
+from bh3.automation.steps import STEP_BY_KEY
+from bh3.automation.vision import Vision
+from bh3.paths import DEFAULT_FRAMES
+from bh3.windows.win32 import Images
+
+
+class PreviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        images = Images()
+        images.__enter__()
+        cls.addClassCleanup(images.__exit__, None, None, None)
+        cls.vision = Vision(DEFAULT_FRAMES)
+
+    def test_selected_route(self):
+        for number, keys, point in (
+            (7, {"early_tasks", "fleet_pool"}, (34, 63)),
+            (7, {"fleet_pool", "home_gold"}, (458, 347)),
+            (7, {"home_gold", "material_sweep"}, (573, 347)),
+            (7, {"material_sweep", "daily_rewards"}, (626, 179)),
+            (7, {"sign", "month"}, None),
+            (14, {"fleet_contribution"}, (499, 353)),
+            (14, {"fleet_contribution", "fleet_pool"}, (266, 353)),
+            (15, {"fleet_pool"}, (636, 123)),
+            (15, {"commissions", "fleet_pool"}, (503, 345)),
+            (30, {"work_dispatch"}, (514, 354)),
+            (31, {"work_dispatch"}, (514, 354)),
+            (37, {"work_dispatch"}, (514, 354)),
+            (30, {"home_gold", "work_dispatch"}, (190, 75)),
+            (31, {"home_gold", "expedition_rewards"}, (430, 354)),
+            (31, {"home_gold"}, (31, 18)),
+            (38, {"work_rewards"}, (625, 361)),
+            (40, {"work_dispatch"}, (534, 361)),
+            (40, {"work_rewards"}, (31, 18)),
+            (42, {"work_dispatch"}, (242, 329)),
+            (42, {"work_rewards"}, None),
+            (47, {"material_sweep"}, (612, 351)),
+            (47, {"daily_rewards"}, None),
+            (54, {"early_tasks"}, (122, 18)),
+            (54, {"daily_rewards"}, (646, 339)),
+            (57, {"early_tasks"}, (74, 72)),
+            (3, {"month"}, None),
+            (34, {"expedition_dispatch"}, None),
+        ):
+            with self.subTest(number=number, keys=keys):
+                action = preview_action(self.vision, self.vision.read(number), keys)
+                self.assertEqual(action.point, point, action.label)
+
+    def test_preview_never_uses_real_input_or_capture(self):
+        with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \
+                patch.object(Interaction, "read", side_effect=AssertionError("实机截图")), \
+                patch.object(Interaction, "wait_key", side_effect=AssertionError("等待按键")):
+            for n in (*range(1, 59), 68):
+                action = preview_action(self.vision, self.vision.read(n), set(STEP_BY_KEY))
+                self.assertTrue(action.label)
+
+    def test_supplemental_samples(self):
+        self.assertEqual(check_samples(self.vision, DEFAULT_FRAMES / "补充样本"), [])
+
+    def test_missing_supplement_is_an_error(self):
+        with TemporaryDirectory() as folder, self.assertRaisesRegex(RuntimeError, "59"):
+            check_samples(self.vision, Path(folder))
