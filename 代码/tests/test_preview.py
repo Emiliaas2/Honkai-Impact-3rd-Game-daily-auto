@@ -9,9 +9,9 @@ from bh3.automation.interaction import Interaction
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import check_samples
 from bh3.automation.steps import STEP_BY_KEY
-from bh3.automation.vision import Vision
+from bh3.automation.vision import BENEFIT_CLAIMS, Vision
 from bh3.paths import DEFAULT_FRAMES
-from bh3.windows.win32 import Images
+from bh3.windows.win32 import WIDTH, Images
 
 
 class PreviewTests(unittest.TestCase):
@@ -55,6 +55,23 @@ class PreviewTests(unittest.TestCase):
             with self.subTest(number=number, keys=keys):
                 action = preview_action(self.vision, self.vision.read(number), keys)
                 self.assertEqual(action.point, point, action.label)
+
+    def test_sign_with_two_digit_day_count(self):
+        original = self.vision.read(2)
+        image = bytearray(original)
+        x, y, width, height = self.vision.sign_header_box
+        for row in range(y, y + height):
+            start = ((row * WIDTH) + x - 3) * 3
+            end = start + width * 3
+            # 模拟标题向左移动半个数字宽度及像素插值。
+            image[start:end] = bytes((a + b) // 2 for a, b in
+                                     zip(original[start + 6:end + 6], original[start + 9:end + 9]))
+        self.assertFalse(self.vision.has(image, "sign_header"))
+        self.assertEqual(preview_action(self.vision, image, {"sign"}).point, BENEFIT_CLAIMS["sign"])
+        for row in range(y, y + height):
+            start = ((row * WIDTH) + x - 3) * 3
+            image[start:start + width * 3] = bytes(width * 3)
+        self.assertFalse(self.vision.page(image, "sign"))
 
     def test_preview_never_uses_real_input_or_capture(self):
         with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \

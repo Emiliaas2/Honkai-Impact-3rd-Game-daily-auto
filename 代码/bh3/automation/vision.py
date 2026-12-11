@@ -246,6 +246,8 @@ class Vision:
                 self.sign_header_shift = SIGN_HEADER_SHIFT if yellow(image, (28, 16)) else 0
                 number, x, y, width, height, limit = region
                 region = (number, x + self.sign_header_shift, y, width, height, limit)
+                self.sign_header_box = region[1:5]
+                self.sign_header_mask = tab_ink(image, self.sign_header_box)
             self.patterns[name] = Pattern(image, region)
         self.expedition_tab_masks = tuple(tab_ink(versions[33], box) for box in EXPEDITION_TAB_BOXES)
         self.reduce_label_mask = tab_ink(versions[47], REDUCE_LABEL_BOX)
@@ -297,8 +299,19 @@ class Vision:
         if name == "home":
             return match("home") and match("home_scene") and yellow(image, (28, 16))
         if name == "sign":
+            if not match("sign"):
+                return False
             shift = SIGN_HEADER_SHIFT if yellow(image, (28, 16)) else 0
-            return match("sign") and self.has(image, "sign_header", dx=shift - self.sign_header_shift)
+            dx = shift - self.sign_header_shift
+            if self.has(image, "sign_header", dx=dx):
+                return True
+            # 累计天数变成两位数后，居中的标题左移约 2.5 像素，缩放还会改变笔画颜色。
+            expected = self.sign_header_mask
+            for offset in (-3, -2):
+                actual = tab_ink(image, self.sign_header_box, dx=dx + offset)
+                if expected and len(expected & actual) >= 0.65 * len(expected | actual):
+                    return True
+            return False
         if name == "sign_reward":
             x, y = SIGN_REWARD_CONFIRM
             # 日期与签到天数会改变居中提示行的宽度，后半句可能左右位移。
