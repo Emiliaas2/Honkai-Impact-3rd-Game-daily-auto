@@ -3,24 +3,11 @@
 import time
 from random import uniform
 
-from bh3.windows.win32 import WIDTH, PointerNotReady, PromptKeys, WindowNotReady, pressed, write_preview
+from bh3.windows.win32 import PointerNotReady, PromptKeys, WindowNotReady, pressed, write_preview
 
 from .steps import STEP_BY_KEY, check_cancel, selected_steps
 from .targets import BRIDGE, CONFIRM, ESC, F7, F8, F9, LEFT_MOUSE
 from .vision import login_preview, yellow
-
-
-def changed_text(before, after, box):
-    """检验读数文字的像素结构是否变化，适用于固定背景的数字区域。"""
-    x, y, w, h = box
-    changes = 0
-    for row in range(y, y + h):
-        for column in range(x, x + w):
-            i = (row * WIDTH + column) * 3
-            old = min(before[i:i + 3]) > 170
-            new = min(after[i:i + 3]) > 170
-            changes += old != new
-    return changes >= 12
 
 
 class Interaction:
@@ -197,7 +184,7 @@ class Interaction:
                         elif F8 in new:
                             if can_confirm is None or can_confirm(frame):
                                 return F8
-                            self.log("确认按钮不可用，请等待或按 F9 取消。", flush=True)
+                            self.log("按钮不可用或读数已变化，请等待或按 F9 取消。", flush=True)
                         time.sleep(0.09)
             except WindowNotReady as error:
                 self.wait_for_game_window(error, waiting_for_key=True)
@@ -215,9 +202,10 @@ class Interaction:
                 self.trace.record("指向目标", label, frame, point)
             self.log(f"鼠标已移到 {label}，按 F8 点击。", flush=True)
 
-    def confirm_resource(self, label, condition, point, cancel):
+    def confirm_resource(self, label, condition, point, cancel, *, verify=None):
         def ready(image):
-            return condition(image) and yellow(image, (point[0] + 35, point[1]))
+            return (condition(image) and yellow(image, (point[0] + 35, point[1]))
+                    and (verify is None or verify(image)))
 
         if not self.single_step:
             self.tap("自动确认 " + label, point, ready, spends=True)

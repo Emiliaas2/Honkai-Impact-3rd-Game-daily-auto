@@ -1,7 +1,7 @@
 """家园金币、远征和打工。"""
 
 from .expedition import read_expedition
-from .interaction import changed_text
+from .resources import food_balance, work_projection
 from .targets import (
     BACK,
     EXPEDITION_CLAIM,
@@ -164,13 +164,20 @@ class HomeTasks:
         x, y = WORK_DISPATCH_CONFIRM
         ready = self.guard("work_dispatch", point=(x + 35, y))
         unavailable = self.guard("work_dispatch_unavailable")
-        state, _ = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
+        state, dialog = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
         if state == 0:
             self.cancel_unavailable_work()
-        elif self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL):
+            return
+        projection = work_projection(dialog)
+        if projection is None or food_balance(frame) != projection[0]:
+            raise RuntimeError("饭团余额或预计消耗无法核对，未确认打工派遣。")
+        before, after = projection
+        if self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL,
+                                 verify=lambda image: work_projection(image) == projection):
             self.wait("饭团余额更新", lambda image: self.v.page(image, "work")
-                      and changed_text(frame, image, (286, 7, 34, 18)))
+                      and food_balance(image) == after, stable_for=0.45)
             self.wait("打工派遣提示消失", self.guard("work", "work_notice_clear"))
+            self.report_result("work_dispatch", "已完成", f"饭团 {before} → {after}，消耗 {before - after}。")
         else:
             self.report_result("work_dispatch", "已跳过", "单步调试中取消了派遣。")
 

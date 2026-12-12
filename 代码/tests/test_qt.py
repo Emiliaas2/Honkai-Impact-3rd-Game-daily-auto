@@ -35,6 +35,36 @@ class WindowTests(unittest.TestCase):
 
     @patch("bh3.desktop.qt_run.Worker")
     @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_restart_does_not_restore_completed_unsaved_resume(self, foreground, worker):
+        from bh3.desktop.qt_gui import DailyWindow
+        from bh3.storage.debug_trace import DebugTrace
+        from bh3.storage.run_history import select_run
+
+        trace = DebugTrace(self.root)
+        trace.record("本轮计划", "", 模式="debug", 任务=["commissions"], 委托上限=2)
+        trace.record("中止", "")
+        settings = self.root / "游戏设置.json"
+        window = DailyWindow(self.root, settings, no_history=False)
+        self.addCleanup(window.close)
+        window.save_history_check.setChecked(False)
+        worker.return_value.stopping = False
+        window.resume_run()
+        self.assertEqual(worker.call_args.args, ("debug", ["commissions"], 2))
+        self.assertTrue(worker.call_args.kwargs["no_history"])
+        select_run(self.root, None)
+        window.update_screenshot([{"事件": "本轮计划", "模式": "debug", "任务": ["commissions"], "委托上限": 2},
+                                  {"事件": "任务结果", "任务键": "commissions", "结果": "已完成"},
+                                  {"事件": "完成", "步骤": "返回舰桥"}])
+        window.finish(0)
+        window.save_history_check.setChecked(True)
+        window.close()
+        restarted = DailyWindow(self.root, settings)
+        self.addCleanup(restarted.close)
+        self.assertTrue(restarted.save_history_check.isChecked())
+        self.assertFalse(restarted.resume_button.isEnabled())
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
     def test_finish_matches_task_summary(self, foreground, worker):
         w = self.window
         w.set_selection(["commissions"])

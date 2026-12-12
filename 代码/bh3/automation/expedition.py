@@ -1,9 +1,8 @@
 """远征页的两个数字计数器。只依赖 680×382 的 BGR 画面。"""
 
 from dataclasses import dataclass
-from functools import lru_cache
 
-from bh3.windows.win32 import WIDTH
+from .digits import columns, recognize
 
 
 # 从远征页面样本提取的白字掩码，每个整数是一列，最低位为最上面的像素。
@@ -98,19 +97,6 @@ class Reading:
         return f"体力 {self.stamina}/{self.stamina_limit}，额度 {self.quota}/{self.quota_limit}"
 
 
-def _columns(frame, x, y, width, height, italic):
-    columns = [0] * width
-    for row in range(height):
-        # 反向校正斜体，避免相邻数字在水平方向上重叠。
-        shift = round((5 - row) / 4) if italic else 0
-        start = ((y + row) * WIDTH + x + shift) * 3
-        for col in range(width):
-            index = start + 3 * col
-            if min(frame[index:index + 3]) >= 165:
-                columns[col] |= 1 << row
-    return tuple(columns)
-
-
 def _decode(columns, font):
     # 计数器居中显示。拒绝缺少首位、末位或内部整位被遮住的画面。
     ink = [i for i, column in enumerate(columns) if column]
@@ -119,33 +105,8 @@ def _decode(columns, font):
     if any(right - left > 4 for left, right in zip(ink, ink[1:])):
         return None
 
-    # 邻近数字可能连在一起。尝试不同字宽，按整行像素差挑选切分方式。
-    @lru_cache(None)
-    def candidates(x):
-        while x < len(columns) and not columns[x]:
-            x += 1
-        if x == len(columns):
-            return [(0, "")]
-        scores = {}
-        for char, variants in font.items():
-            for glyph in variants:
-                end = x + len(glyph)
-                if end > len(columns):
-                    continue
-                error = sum((a ^ b).bit_count() for a, b in zip(columns[x:end], glyph))
-                if error > (7 if char == "/" else 12):
-                    continue
-                for rest, suffix in candidates(end):
-                    text = char + suffix
-                    scores[text] = min(scores.get(text, 1000), error + rest)
-        return sorted((score, text) for text, score in scores.items())[:2]
-
-    matches = candidates(0)
-    if not matches:
-        return None
-    score, text = matches[0]
-    # 平均每字最多 6 个像素差，最佳和次佳读数过于接近时放弃。
-    if score > 6 * len(text) or (len(matches) > 1 and matches[1][0] - score < 3):
+    text = recognize(columns, font)
+    if not text:
         return None
     value, _, limit = text.partition("/")
     if not (value.isdecimal() and limit.isdecimal() and 1 <= len(value) <= 4 and len(limit) == 3):
@@ -156,8 +117,8 @@ def _decode(columns, font):
 
 
 def read_expedition(frame):
-    stamina = _decode(_columns(frame, 348, 15, 64, 11, True), STAMINA)
-    quota = _decode(_columns(frame, 329, 62, 52, 10, False), QUOTA)
+    stamina = _decode(columns(frame, 348, 15, 64, 11, True), STAMINA)
+    quota = _decode(columns(frame, 329, 62, 52, 10, False), QUOTA)
     if stamina is None or quota is None or quota[0] > quota[1]:
         return None
     return Reading(*stamina, *quota)

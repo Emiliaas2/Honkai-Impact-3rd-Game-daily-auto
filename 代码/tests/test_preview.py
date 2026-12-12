@@ -32,7 +32,7 @@ class PreviewTests(unittest.TestCase):
             (14, {"fleet_contribution"}, (499, 353)),
             (14, {"fleet_contribution", "fleet_pool"}, (266, 353)),
             (15, {"fleet_pool"}, (636, 123)),
-            (15, {"commissions", "fleet_pool"}, (503, 345)),
+            (15, {"commissions", "fleet_pool"}, None),  # 次数已遮挡
             (30, {"work_dispatch"}, (514, 354)),
             (31, {"work_dispatch"}, (514, 354)),
             (37, {"work_dispatch"}, (514, 354)),
@@ -44,7 +44,7 @@ class PreviewTests(unittest.TestCase):
             (40, {"work_rewards"}, (31, 18)),
             (42, {"work_dispatch"}, (242, 329)),
             (42, {"work_rewards"}, None),
-            (47, {"material_sweep"}, (612, 351)),
+            (47, {"material_sweep"}, None),  # 体力已遮挡
             (47, {"daily_rewards"}, None),
             (54, {"early_tasks"}, (122, 18)),
             (54, {"daily_rewards"}, (646, 339)),

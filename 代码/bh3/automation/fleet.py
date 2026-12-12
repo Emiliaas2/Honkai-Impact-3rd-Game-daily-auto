@@ -1,12 +1,8 @@
 """舰团委托、奖池与贡献奖励。"""
 
-from .interaction import changed_text
+from .resources import commissions_left
 from .targets import BACK, CONFIRM, MAIN, RECYCLE_FIRST, RECYCLE_SUBMIT, TIER_OFFSETS
 from .vision import yellow
-
-
-def commissions_updated(vision, before, after):
-    return vision.page(after, "recycle") and changed_text(before, after, (624, 343, 31, 21))
 
 
 class FleetTasks:
@@ -18,6 +14,7 @@ class FleetTasks:
             return (first_selected(image) and self.v.has(image, "recycle_submit")
                     and yellow(image, RECYCLE_SUBMIT))
 
+        expected = None
         for submitted in range(self.args.commissions):
             progress = f"已提交 {submitted}/{self.args.commissions} 次。"
             stopped = "部分完成" if submitted else "已跳过"
@@ -31,13 +28,28 @@ class FleetTasks:
             if not can_submit(before):
                 self.report_result("commissions", stopped, progress + "第一个材料不可提交，跳过剩余委托。")
                 return
-            self.tap("打开回收委托确认", RECYCLE_SUBMIT, can_submit)
+            remaining = commissions_left(before)
+            if remaining is None:
+                raise RuntimeError(progress + "无法读取委托剩余次数，未提交。")
+            if expected is not None and remaining != expected:
+                raise RuntimeError(progress + "委托次数与上次结果不一致，停止后续提交。")
+            if remaining == 0:
+                self.report_result("commissions", stopped, progress + "今日委托次数已用完。")
+                return
+            self.tap("打开回收委托确认", RECYCLE_SUBMIT,
+                     lambda image: can_submit(image) and commissions_left(image) == remaining)
             if not self.confirm_commission():
                 self.wait("取消后的回收委托列表", self.guard("recycle"))
                 self.report_result("commissions", stopped, progress + "单步调试中取消了后续提交。")
                 return
             self.dismiss_reward("recycle_reward", "放入舰团奖励池")
-            self.wait("委托剩余次数更新", lambda image: commissions_updated(self.v, before, image))
+            expected = remaining - 1
+            self.wait("委托剩余次数更新", lambda image: self.v.page(image, "recycle")
+                      and commissions_left(image) == expected, stable_for=0.45)
+            self.log(f"委托剩余次数 {remaining} → {remaining - 1}。", flush=True)
+            if remaining == 1 and submitted + 1 < self.args.commissions:
+                self.report_result("commissions", "部分完成", f"已提交 {submitted + 1}/{self.args.commissions} 次。今日次数已用完。")
+                return
         self.report_result("commissions", "已完成", f"已提交 {self.args.commissions} 次。")
 
     def confirm_commission(self):

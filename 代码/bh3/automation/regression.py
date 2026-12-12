@@ -3,7 +3,7 @@
 from bh3.windows.win32 import Images
 
 from .expedition import Reading, read_expedition
-from .fleet import commissions_updated
+from .resources import commissions_left
 from .preview import preview_action
 from .targets import BACK, MAIN
 
@@ -20,9 +20,7 @@ def check_samples(vision, directory):
     checks = {
         59: vision.benefit_state(samples[59], "sign") == "done",
         60: vision.benefit_state(samples[60], "month") == "done",
-        # 15 号图的次数区域被遮住，只验证可见变化和相同画面不会重复计数。
-        61: (commissions_updated(vision, vision.read(15), samples[61])
-             and not commissions_updated(vision, samples[61], samples[61])),
+        61: commissions_left(vision.read(15)) is None and commissions_left(samples[61]) == 2,
         62: vision.page(samples[62], "contribution"),
         63: vision.page(samples[63], "expedition") and before == Reading(61, 240, 240, 480),
         64: (vision.page(samples[64], "expedition") and after == Reading(29, 240, 208, 480)

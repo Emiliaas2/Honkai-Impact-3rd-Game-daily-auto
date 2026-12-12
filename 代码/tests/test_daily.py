@@ -45,7 +45,8 @@ class DailyTests(unittest.TestCase):
         frame = self.vision.read(16)
         daily.wait = Mock(return_value=(0, frame))
         daily.wait_key = Mock(return_value=F8)
-        for daily.single_step in (False, True):
+        for single_step in (False, True):
+            daily.single_step = single_step
             self.assertTrue(daily.confirm_commission())
             check = daily.tap.call_args.args[2]
             with patch("bh3.automation.interaction.yellow", return_value=True):
@@ -156,7 +157,9 @@ class DailyTests(unittest.TestCase):
                 daily = self.daily("commissions")
                 daily.wait = Mock(side_effect=[(0, frame) for frame in frames])
                 daily.confirm_resource = Mock(side_effect=confirmations)
-                daily.execute_step("commissions", daily.commissions)
+                # 15 号图遮挡了剩余次数，独立模拟两次提交前的可用次数。
+                with patch("bh3.automation.fleet.commissions_left", side_effect=[8, 7]):
+                    daily.execute_step("commissions", daily.commissions)
                 entry = daily.trace.record.call_args.kwargs
                 self.assertEqual(entry["结果"], result)
                 progress = RunProgress()
