@@ -32,7 +32,6 @@ REGIONS = {
     "sign": (2, 8, 47, 93, 25, 12),
     "sign_header": (2, 363, 8, 61, 19, 15),
     "sign_reward": (3, 289, 79, 102, 20, 15),
-    "sign_reward_issued": (3, 326, 119, 110, 18, 17),
     "month_login_tab": (2, 8, 93, 67, 18, 16),
     "month": (4, 11, 94, 64, 19, 15),
     "month_offer": (4, 367, 177, 59, 23, 17),
@@ -316,9 +315,7 @@ class Vision:
             return False
         if name == "sign_reward":
             x, y = SIGN_REWARD_CONFIRM
-            # 日期与签到天数会改变居中提示行的宽度，后半句可能左右位移。
-            return (match("sign_reward") and yellow(image, (x + 40, y))
-                    and any(self.has(image, "sign_reward_issued", dx=dx) for dx in (0, -3, 3, -4, 4)))
+            return match("sign_reward") and yellow(image, (x + 40, y))
         if name == "month":
             shift = MONTH_TAB_SHIFT if yellow(image, (28, 16)) else 0
             return self.has(image, "month", dy=shift) and match("month_offer")

@@ -9,7 +9,7 @@ from bh3.automation.interaction import Interaction
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import check_samples
 from bh3.automation.steps import STEP_BY_KEY
-from bh3.automation.vision import BENEFIT_CLAIMS, SIGN_TITLE_SEARCH_RADIUS, Vision
+from bh3.automation.vision import BENEFIT_CLAIMS, SIGN_REWARD_CONFIRM, SIGN_TITLE_SEARCH_RADIUS, Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import WIDTH, Images
 
@@ -91,6 +91,20 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(self.vision.benefit_state(image, "sign"), "claim")
                 if offset == -1:  # 实机「11」的偏移无法通过原颜色模板。
                     self.assertFalse(self.vision.has(image, "sign_header"))
+
+    def test_sign_confirmation_ignores_message_and_reward_contents(self):
+        image = bytearray(self.vision.read(3))
+        # 清空弹窗正文，保留「领取签到奖励」标题和确认按钮。
+        for row in range(115, 247):
+            start = (row * WIDTH + 160) * 3
+            image[start:start + 360 * 3] = bytes(360 * 3)
+        self.assertEqual(preview_action(self.vision, image, {"sign"}).point, SIGN_REWARD_CONFIRM)
+        x, y = SIGN_REWARD_CONFIRM
+        for row in range(y - 16, y + 17):
+            start = (row * WIDTH + x - 48) * 3
+            image[start:start + 96 * 3] = bytes(96 * 3)
+        self.assertFalse(self.vision.page(image, "sign_reward"))
+        self.assertFalse(self.vision.page(self.vision.read(5), "sign_reward"))
 
     def test_preview_never_uses_real_input_or_capture(self):
         with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \
