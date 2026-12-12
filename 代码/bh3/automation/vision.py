@@ -19,6 +19,7 @@ RECOMMEND_MATERIAL_POINT = (129, 310)
 SORTIE_MATERIAL_POINT = (417, 302)
 DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339))
 SIGN_HEADER_SHIFT = 30  # 带「返回」按钮的福利页标题比登录弹窗靠右。
+SIGN_TITLE_SEARCH_RADIUS = 16  # 月份名称和累计天数变化时，允许标题横移约一个汉字的宽度。
 MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
 EXPEDITION_TAB_BOXES = ((605, 48, 36, 19), (605, 89, 36, 20))  # 碎片、材料标签文字
 REDUCE_LABEL_BOX = (574, 341, 76, 18)
@@ -305,12 +306,13 @@ class Vision:
             dx = shift - self.sign_header_shift
             if self.has(image, "sign_header", dx=dx):
                 return True
-            # 累计天数变成两位数后，居中的标题左移约 2.5 像素，缩放还会改变笔画颜色。
+            # 只比较「签到奖励」文字轮廓，不要求左边月份和右边天数固定。
             expected = self.sign_header_mask
-            for offset in (-3, -2):
-                actual = tab_ink(image, self.sign_header_box, dx=dx + offset)
-                if expected and len(expected & actual) >= 0.65 * len(expected | actual):
-                    return True
+            if expected:
+                for offset in range(-SIGN_TITLE_SEARCH_RADIUS, SIGN_TITLE_SEARCH_RADIUS + 1):
+                    actual = tab_ink(image, self.sign_header_box, dx + offset)
+                    if len(expected & actual) >= 0.65 * len(expected | actual):
+                        return True
             return False
         if name == "sign_reward":
             x, y = SIGN_REWARD_CONFIRM

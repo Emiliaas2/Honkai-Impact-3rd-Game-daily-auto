@@ -9,7 +9,7 @@ from bh3.automation.interaction import Interaction
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import check_samples
 from bh3.automation.steps import STEP_BY_KEY
-from bh3.automation.vision import BENEFIT_CLAIMS, Vision
+from bh3.automation.vision import BENEFIT_CLAIMS, SIGN_TITLE_SEARCH_RADIUS, Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import WIDTH, Images
 
@@ -72,6 +72,25 @@ class PreviewTests(unittest.TestCase):
             start = ((row * WIDTH) + x - 3) * 3
             image[start:start + width * 3] = bytes(width * 3)
         self.assertFalse(self.vision.page(image, "sign"))
+
+    def test_sign_title_moves_as_month_and_day_count_change(self):
+        original = self.vision.read(2)
+        x, y, width, height = self.vision.sign_header_box
+        radius = SIGN_TITLE_SEARCH_RADIUS
+        for offset in range(-radius, radius + 1):
+            with self.subTest(offset=offset):
+                image = bytearray(original)
+                for row in range(y, y + height):
+                    start = (row * WIDTH + x - radius) * 3
+                    end = start + (width + 2 * radius) * 3
+                    source = (row * WIDTH + x) * 3
+                    target = source + offset * 3
+                    image[start:end] = bytes(end - start)
+                    image[target:target + width * 3] = original[source:source + width * 3]
+                self.assertTrue(self.vision.page(image, "sign"))
+                self.assertEqual(self.vision.benefit_state(image, "sign"), "claim")
+                if offset == -1:  # 实机「11」的偏移无法通过原颜色模板。
+                    self.assertFalse(self.vision.has(image, "sign_header"))
 
     def test_preview_never_uses_real_input_or_capture(self):
         with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \
