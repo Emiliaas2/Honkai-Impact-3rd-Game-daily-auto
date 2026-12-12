@@ -89,6 +89,7 @@ class RunController:
             self.set_status("回放中", "active")
         else:
             self.run_result = RunProgress()
+            self.run_result.source = record_dir
             self.refresh_run_result()
             allow_foreground(self.worker.process.pid)
             if resume:
@@ -207,10 +208,11 @@ class RunController:
         if not entries:
             return
         self.overlay.consume(entries)
-        self.run_result.consume(entries)
-        self.refresh_run_result()
-        self.progress.setValue(len(self.run_result.with_result("已完成", "部分完成", "已跳过")))
-        self.progress_text.setText(f"{self.progress.value()} / {self.total_steps} 已处理")
+        if self.mode in ("run", "debug"):
+            self.run_result.consume(entries)
+            self.refresh_run_result()
+            self.progress.setValue(len(self.run_result.with_result("已完成", "部分完成", "已跳过")))
+            self.progress_text.setText(f"{self.progress.value()} / {self.total_steps} 已处理")
         latest = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据")), None)
         if latest:
             if payload := latest.get("截图数据"):

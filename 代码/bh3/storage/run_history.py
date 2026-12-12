@@ -2,8 +2,13 @@
 
 from datetime import datetime
 import json
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .task_presets import TaskSelection
+
+
+SOURCE = ".续跑来源"
 
 
 class TraceReader:
@@ -37,10 +42,14 @@ class RunProgress:
         self.mode = None
         self.results = {}
         self.terminal = None
+        self.source = None
 
     def consume(self, entries):
         for entry in entries:
             event = entry.get("事件")
+            if event == "运行冲突":
+                self.selection = None
+                continue
             if event == "本轮计划" and not self.selection:
                 mode = entry.get("模式")
                 plan = TaskSelection.from_data({"steps": entry.get("任务"), "commissions": entry.get("委托上限")})
@@ -92,9 +101,39 @@ def latest_record(output):
     return max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
 
 
+def select_run(output, directory):
+    """取得游戏操作权后再切换来源。无日志运行只使旧记录失效。"""
+    if directory is None and latest_record(output) is None:
+        return
+    source = directory.name if directory is not None else ""
+    pending = None
+    try:
+        with NamedTemporaryFile(dir=output, delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(source.encode("utf-8"))
+        pending.replace(output / SOURCE)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
+def resume_record(output):
+    try:
+        name = (output / SOURCE).read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return latest_record(output)
+    except UnicodeError:
+        return None
+    if not name.startswith(("运行-", "调试-")) or Path(name).name != name:
+        return None
+    directory = output / name
+    return directory if (directory / "步骤.jsonl").is_file() else None
+
+
 def latest_progress(output):
     progress = RunProgress()
-    latest = latest_record(output)
+    latest = resume_record(output.resolve())
     if latest is not None:
+        progress.source = latest
         progress.consume(TraceReader(latest).entries())
     return progress

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 from bh3.automation.steps import STEP_BY_KEY, STEPS
 from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.storage.game_settings import load_game_path, read_settings, save_setting
-from bh3.storage.run_history import RunProgress, latest_progress
+from bh3.storage.run_history import RunProgress, latest_progress, resume_record
 from bh3.storage.task_presets import BUILT_IN_PRESETS, TaskSelection, load_presets, save_presets
 from bh3.windows.win_access import reopen_gui_as_admin
 
@@ -140,6 +140,17 @@ class DailyWindow(RunController, DailyLayout):
     def resume_run(self):
         if self.worker is not None:
             return
+        if self.run_result.source is not None:
+            try:
+                if self.run_result.source != resume_record(self.output.resolve()):
+                    self.run_result = latest_progress(self.output)
+                    self.refresh_run_result()
+                    self.refresh_selection()
+                    self.append_log("续跑记录已变化，请核对最新任务后再运行。")
+                    return
+            except OSError as error:
+                self.append_log(f"无法核对续跑记录。{error}")
+                return
         if not self.run_result.remaining:
             self.refresh_run_result()
             self.refresh_selection()

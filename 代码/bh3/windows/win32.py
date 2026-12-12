@@ -435,7 +435,7 @@ class GameWindow:
             check_input_access(self.pid)
             self._access_checked = True
 
-    def click(self, point, *, hold=0):
+    def click(self, point, *, hold=0, check_stop):
         bounds, target = self.move_pointer(point)
         if self.checked_bounds() != bounds:
             raise WindowNotReady("发送点击前游戏窗口发生移动。")
@@ -444,14 +444,16 @@ class GameWindow:
             self.bounds()
             raise PointerNotReady(f"发送点击前鼠标离开了目标，目标 {target}，实际 {actual}。")
         self.check_hit(actual)
-        if pressed(0x1B):
-            raise RuntimeError("已按 Esc 中止。")
         if self.bounds() != bounds:
             raise WindowNotReady("发送点击前游戏窗口发生移动。")
+        check_stop()
         if hold > 0:
             self.send_mouse(2)
             try:
-                time.sleep(hold)
+                deadline = time.monotonic() + hold
+                while (remaining := deadline - time.monotonic()) > 0:
+                    check_stop()
+                    time.sleep(min(remaining, 0.05))
             finally:
                 self.send_mouse(4)
         else:

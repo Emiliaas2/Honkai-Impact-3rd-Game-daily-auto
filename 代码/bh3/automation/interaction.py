@@ -141,10 +141,7 @@ class Interaction:
                     if self.trace:
                         self.trace.record("准备确认资源", label, point=point, 任务键=self.current_step)
                     self.resource_attempted = True
-                if hold:
-                    self.window.click(point, hold=hold)
-                else:
-                    self.window.click(point)
+                self.window.click(point, hold=hold, check_stop=self.check_stop)
             except WindowNotReady as error:
                 # 窗口或定位异常只会在发送鼠标按键前抛出。
                 self.resource_attempted = already_attempted

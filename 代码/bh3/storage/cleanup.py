@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import stat
 
-from .run_history import latest_record, record_time
+from .run_history import latest_record, record_time, resume_record
 
 
 RECORD = re.compile(r"(运行|调试|预演)-([0-9]{8}-[0-9]{6})-[a-z0-9_]{8}")
@@ -66,10 +66,10 @@ def cleanup_candidates(output, cutoff):
     if not output.is_dir() or not _not_link(output.lstat()):
         return []
     root = output.resolve(strict=True)
-    latest = latest_record(root)
+    protected = {latest_record(root), resume_record(root)}
     records = []
     for path in root.iterdir():
-        if path == latest:
+        if path in protected:
             continue
         try:
             record = _inspect(path, cutoff)

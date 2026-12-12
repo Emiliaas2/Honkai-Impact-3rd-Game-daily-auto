@@ -34,6 +34,19 @@ class WindowTests(unittest.TestCase):
         self.addCleanup(self.window.close)
 
     @patch("bh3.desktop.qt_run.Worker")
+    def test_preview_and_replay_preserve_resume(self, worker):
+        window = self.window
+        worker.return_value.stopping = False
+        window.run_result.consume([{"事件": "本轮计划", "模式": "run", "委托上限": 2,
+                                    "任务": ["commissions"]}, {"事件": "中止"}])
+        for mode in ("preview", "replay"):
+            window.start(mode)
+            window.update_screenshot([{"事件": "完成"}])
+            window.finish(0)
+            self.assertTrue(window.resume_button.isEnabled())
+            self.assertEqual(window.run_result.remaining, ("commissions",))
+
+    @patch("bh3.desktop.qt_run.Worker")
     def test_preview_disables_cleanup_until_finished(self, worker):
         window = self.window
         self.assertEqual(len(window.selected()), 13)

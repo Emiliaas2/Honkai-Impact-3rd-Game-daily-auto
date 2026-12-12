@@ -26,6 +26,8 @@ from bh3.automation.vision import (
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
 from bh3.storage.debug_trace import DebugTrace, LiveTrace
+from bh3.storage.run_history import select_run
+from bh3.windows.game_lock import GameBusy, exclusive_game
 from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed, write_preview
 
 
@@ -214,13 +216,17 @@ def interact(args, vision):
             window = GameWindow()
         instance = Daily(vision, window, args.output, args, trace)
         if args.run or args.debug:
-            instance.stage = "检查 Windows 输入权限"
-            window.require_input_access()
-            if trace:
-                trace.record("游戏窗口", "已连接崩坏3", 窗口句柄=window.handle, 进程号=window.pid)
-            instance.run()
-            if trace:
-                trace.record("完成", instance.stage)
+            instance.stage = "检查游戏是否正在执行任务"
+            with exclusive_game(window.pid):
+                instance.stage = "检查 Windows 输入权限"
+                window.require_input_access()
+                check_start()
+                select_run(args.output, trace.directory if isinstance(trace, DebugTrace) else None)
+                if trace:
+                    trace.record("游戏窗口", "已连接崩坏3", 窗口句柄=window.handle, 进程号=window.pid)
+                instance.run()
+                if trace:
+                    trace.record("完成", instance.stage)
         else:
             image = instance.read()
             action = preview_action(vision, image, selected_steps(args))
@@ -237,6 +243,8 @@ def interact(args, vision):
     except (RuntimeError, OSError, KeyboardInterrupt) as error:
         if trace:
             stage = instance.stage if instance is not None else "绑定游戏窗口"
+            if isinstance(error, GameBusy):
+                trace.record("运行冲突", stage)
             trace.record("中止", stage, instance.last if instance else None,
                          原因=str(error) or "键盘中断")
             location = "" if args.no_history else f"，{kind}记录：{trace.directory}"

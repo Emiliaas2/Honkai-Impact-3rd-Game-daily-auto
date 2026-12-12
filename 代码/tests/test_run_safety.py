@@ -1,0 +1,114 @@
+"""临时日志、模拟输入及跨进程互斥测试。"""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import main
+from bh3.automation.interaction import Interaction
+from bh3.storage.debug_trace import DebugTrace
+from bh3.storage.run_history import SOURCE, latest_progress, select_run
+from bh3.windows.game_lock import GameBusy, exclusive_game
+from bh3.windows.win32 import GameWindow
+
+
+class SafetyTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.game = Mock(pid=os.getpid())
+        self.args = SimpleNamespace(debug=False, run=True, no_history=True, live_events=False,
+                                    output=self.root, launch_game=True, game_settings=None, wait=0)
+
+    def saved_run(self):
+        trace = DebugTrace(self.root)
+        trace.record("本轮计划", "", 模式="debug", 任务=["commissions"], 委托上限=2)
+        trace.record("中止", "")
+        return trace.directory
+
+    def test_history_toggle_and_new_saved_plan(self):
+        old = self.saved_run()
+        self.assertEqual(latest_progress(self.root).remaining, ("commissions",))
+        with patch("main.Daily") as daily, patch("main.pressed", return_value=False), \
+                patch("bh3.runtime.game_launch.launch_or_attach", return_value=self.game):
+            main.interact(self.args, None)
+            daily.return_value.run.assert_called_once()
+        self.assertFalse(latest_progress(self.root).remaining)
+        self.assertEqual(set(self.root.iterdir()), {old, self.root / SOURCE})
+        self.assertEqual((self.root / SOURCE).read_bytes(), b"")
+        new = self.saved_run()
+        select_run(self.root, new)
+        restored = latest_progress(self.root)
+        self.assertEqual(restored.source, new)
+        self.assertEqual((restored.mode, restored.selection.commissions), ("debug", 2))
+        self.assertEqual(restored.remaining, ("commissions",))
+
+    @patch("bh3.windows.win32.cursor_position", return_value=(1, 2))
+    @patch("bh3.automation.interaction.pressed", return_value=False)
+    def test_stop_before_down_and_release_after_down(self, pressed, position):
+        for hold in (0, 0.001):
+            for when in ("move", "bounds", "down", "normal"):
+                with self.subTest(hold=hold, when=when):
+                    flag = self.root / f"{hold}-{when}"
+                    window = Mock()
+                    window.checked_bounds.return_value = 1
+                    window.move_pointer.return_value = (1, (1, 2))
+                    window.bounds.return_value = 1
+                    if when == "move":
+                        window.move_pointer.side_effect = lambda point: flag.touch() or (1, point)
+                    elif when == "bounds":
+                        window.bounds.side_effect = lambda: flag.touch() or 1
+                    elif when == "down":
+                        window.send_mouse.side_effect = lambda *keys: flag.touch()
+                    args = SimpleNamespace(steps=["commissions"], cancel_file=flag)
+                    action = Interaction(None, window, None, args)
+
+                    def click():
+                        GameWindow.click(window, (1, 2), hold=hold, check_stop=action.check_stop)
+
+                    if when in ("move", "bounds") or (hold and when == "down"):
+                        with self.assertRaisesRegex(RuntimeError, "停止"):
+                            click()
+                    else:
+                        click()
+                    flags = [v for call in window.send_mouse.call_args_list for v in call.args]
+                    self.assertEqual(flags, [] if when in ("move", "bounds") else [2, 4])
+
+    def test_competing_process_and_release(self):
+        pid = self.game.pid
+        script = ("from bh3.windows.game_lock import exclusive_game, GameBusy\n"
+                  "import os\ntry:\n"
+                  f"    with exclusive_game({pid}): os._exit(0)\n"
+                  "except GameBusy: raise SystemExit(2)")
+
+        def competitor():
+            return subprocess.run([sys.executable, "-B", "-c", script], cwd=main.HERE, timeout=10).returncode
+
+        with exclusive_game(pid):
+            self.assertEqual(competitor(), 2)
+            with exclusive_game(pid + 1):
+                pass
+        self.assertEqual(competitor(), 0)
+        with self.assertRaisesRegex(RuntimeError, "停止"):
+            with exclusive_game(pid):
+                raise RuntimeError("停止")
+        with exclusive_game(pid):
+            pass
+
+    @patch("main.Daily")
+    def test_run_and_debug_both_reject_busy_game(self, daily):
+        with exclusive_game(self.game.pid), patch("main.GameWindow", return_value=self.game), \
+                patch("bh3.runtime.game_launch.launch_or_attach", return_value=self.game):
+            for debug in (True, False):
+                self.args.debug = self.args.launch_game = debug
+                self.args.run = not debug
+                with self.assertRaises(GameBusy):
+                    main.interact(self.args, None)
+        daily.return_value.run.assert_not_called()
+        self.game.require_input_access.assert_not_called()
