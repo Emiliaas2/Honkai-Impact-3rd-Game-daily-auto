@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
 from bh3.automation.expedition import Reading, read_expedition
-from bh3.automation.targets import LOGIN_TIMEOUT
+from bh3.automation.targets import F8, F9, LOGIN_TIMEOUT
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
@@ -39,6 +39,37 @@ class DailyTests(unittest.TestCase):
         self.assertIsNone(before.spent(Reading(30, 240, 208, 480)))
         self.assertIsNone(before.spent(Reading(29, 250, 208, 480)))
         self.assertIsNone(before.spent(Reading(29, 240, 208, 490)))
+
+    def test_resource_button_guards_in_both_modes(self):
+        daily = self.daily("commissions")
+        frame = self.vision.read(16)
+        daily.wait = Mock(return_value=(0, frame))
+        daily.wait_key = Mock(return_value=F8)
+        for daily.single_step in (False, True):
+            self.assertTrue(daily.confirm_commission())
+            check = daily.tap.call_args.args[2]
+            with patch("bh3.automation.interaction.yellow", return_value=True):
+                self.assertTrue(check(frame))
+                self.assertFalse(check(self.vision.read(7)))
+            with patch("bh3.automation.interaction.yellow", return_value=False):
+                self.assertFalse(check(frame))
+        daily.wait_key.return_value = F9
+        with patch("bh3.automation.interaction.yellow", return_value=False):
+            self.assertFalse(daily.confirm_commission())
+            self.assertTrue(daily.tap.call_args.args[2](frame))
+            self.assertFalse(daily.tap.call_args.kwargs.get("spends"))
+
+    @patch("bh3.automation.interaction.PromptKeys")
+    def test_disabled_f8_still_accepts_cancel(self, keyboard):
+        daily = self.daily("commissions")
+        daily.window = Mock()
+        daily.read = Mock(return_value=self.vision.read(16))
+        keyboard.return_value.__enter__.return_value.poll.side_effect = [{F8}, {F9}]
+        self.assertEqual(daily.wait_key("委托", lambda _: True, (0, 0), keys=(F8, F9), timeout=1,
+                                        can_confirm=lambda _: False), F9)
+        with patch("bh3.automation.interaction.pressed", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "Esc"):
+                daily.check_stop()
 
     def test_unreadable_expedition_does_not_spend(self):
         for x, y, width, height in ((358, 15, 11, 11), (335, 62, 6, 10)):

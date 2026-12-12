@@ -34,6 +34,28 @@ class WindowTests(unittest.TestCase):
         self.addCleanup(self.window.close)
 
     @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_finish_matches_task_summary(self, foreground, worker):
+        w = self.window
+        w.set_selection(["commissions"])
+        plan = {"事件": "本轮计划", "模式": "run", "委托上限": 2, "任务": ["commissions"]}
+        for result, status, count in (("待核对", "有待核对", 0), ("已跳过", "有跳过项", 1),
+                                      ("部分完成", "部分完成", 1), ("已完成", "已完成", 1),
+                                      ("中止", "运行中止", 0), ("停止", "已停止", 0)):
+            with self.subTest(result=result):
+                worker.return_value.stopping = False
+                w.start("run")
+                failed = result in ("中止", "停止")
+                worker.return_value.stopping = result == "停止"
+                w.update_screenshot([plan, {"事件": "任务结果", "任务键": "commissions", "结果": result},
+                                     {"事件": "中止" if failed else "完成", "步骤": "返回舰桥" if count else ""}])
+                w.finish(int(failed))
+                self.assertEqual(w.status.text(), status)
+                self.assertIn(f"已处理 {count} 项", w.history_text.text())
+                self.assertIn(f"{count} / 1", w.progress_text.text())
+                self.assertEqual("已返回舰桥" in w.stage.text(), bool(count))
+
+    @patch("bh3.desktop.qt_run.Worker")
     def test_preview_and_replay_preserve_resume(self, worker):
         window = self.window
         worker.return_value.stopping = False

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import stat
 
-from .run_history import latest_record, record_time, resume_record
+from .run_history import RunProgress, latest_record, record_time, resume_record
 
 
 RECORD = re.compile(r"(运行|调试|预演)-([0-9]{8}-[0-9]{6})-[a-z0-9_]{8}")
@@ -55,6 +55,16 @@ def _inspect(path, cutoff):
     terminal = ("预演", "中止") if match[1] == "预演" else ("完成", "中止")
     if entries[-1].get("事件") not in terminal or any(e.get("结果") == "待核对" for e in entries):
         return None
+    progress = RunProgress()
+    progress.consume(entries)
+    if progress.with_result("待核对"):
+        return None
+    # 旧日志可能没有可解析的计划。无法将资源确认对应到明确结果时也保留。
+    for entry in entries:
+        if entry.get("事件") == "准备确认资源":
+            key = entry.get("任务键")
+            if not isinstance(key, str) or key not in progress.results:
+                return None
     # 只接受步骤日志实际引用的截图，避免连同用户另存的图片一起移走。
     images = {e[key] for e in entries for key in ("截图", "目标图") if isinstance(e.get(key), str)}
     if any(name.endswith(".png") and name not in images for name, *_ in files):

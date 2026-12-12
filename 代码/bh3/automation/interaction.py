@@ -171,7 +171,7 @@ class Interaction:
                 continue
             time.sleep(min(remaining, 0.15))
 
-    def wait_key(self, label, condition, point, *, keys, timeout, during_login=False):
+    def wait_key(self, label, condition, point, *, keys, timeout, during_login=False, can_confirm=None):
         deadline = self.running_time() + timeout
         while self.running_time() < deadline:
             try:
@@ -195,7 +195,9 @@ class Interaction:
                         if F7 in new:
                             self.preview_pointer(label, point, login_preview(frame) if during_login else frame)
                         elif F8 in new:
-                            return F8
+                            if can_confirm is None or can_confirm(frame):
+                                return F8
+                            self.log("确认按钮不可用，请等待或按 F9 取消。", flush=True)
                         time.sleep(0.09)
             except WindowNotReady as error:
                 self.wait_for_game_window(error, waiting_for_key=True)
@@ -214,10 +216,11 @@ class Interaction:
             self.log(f"鼠标已移到 {label}，按 F8 点击。", flush=True)
 
     def confirm_resource(self, label, condition, point, cancel):
+        def ready(image):
+            return condition(image) and yellow(image, (point[0] + 35, point[1]))
+
         if not self.single_step:
-            # 检查按钮文字右侧的底色，避免点到灰色的确认按钮。
-            button_fill = (point[0] + 35, point[1])
-            self.tap("自动确认 " + label, point, lambda image: condition(image) and yellow(image, button_fill), spends=True)
+            self.tap("自动确认 " + label, point, ready, spends=True)
             return True
 
         _, frame = self.wait(label, condition)
@@ -227,11 +230,11 @@ class Interaction:
             self.output.mkdir(parents=True, exist_ok=True)
             write_preview(self.output / "当前资源确认.png", frame, point)
         self.log(f"{label}。F7 指向目标，F8 确认消耗，F9 跳过，Esc 中止。", flush=True)
-        key = self.wait_key(label, condition, point, keys=(F7, F8, F9), timeout=300)
+        key = self.wait_key(label, condition, point, keys=(F7, F8, F9), timeout=300, can_confirm=ready)
         if key == F9:
             self.tap("取消 " + label, cancel, condition, confirmed=True)
             return False
-        self.tap(label, point, condition, confirmed=True, spends=True)
+        self.tap(label, point, ready, confirmed=True, spends=True)
         return True
 
     def bridge(self, entry):

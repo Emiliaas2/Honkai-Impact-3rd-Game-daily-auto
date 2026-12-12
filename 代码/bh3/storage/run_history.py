@@ -43,6 +43,7 @@ class RunProgress:
         self.results = {}
         self.terminal = None
         self.source = None
+        self.returned_to_bridge = False
 
     def consume(self, entries):
         for entry in entries:
@@ -60,6 +61,7 @@ class RunProgress:
                 continue
             if event in ("中止", "完成"):
                 self.terminal = event
+                self.returned_to_bridge = event == "完成" and entry.get("步骤") == "返回舰桥"
                 continue
             key = entry.get("任务键")
             if key not in self.selection.steps:
@@ -78,6 +80,21 @@ class RunProgress:
         if not self.selection:
             return ()
         return tuple(key for key in self.selection.steps if self.results.get(key) in states)
+
+    @property
+    def processed(self):
+        return len(self.with_result("已完成", "部分完成", "已跳过"))
+
+    def finish_status(self, total):
+        if self.with_result("待核对"):
+            return "有待核对", "error"
+        if self.terminal != "完成" or self.processed != total:
+            return "结果不完整", "error"
+        if self.with_result("部分完成"):
+            return "部分完成", "idle"
+        if self.with_result("已跳过"):
+            return "有跳过项", "idle"
+        return "已完成", "done"
 
     @property
     def remaining(self):

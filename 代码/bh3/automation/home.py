@@ -167,7 +167,7 @@ class HomeTasks:
         state, _ = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
         if state == 0:
             self.cancel_unavailable_work()
-        elif self.confirm_resource("派遣打工", ready, WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL):
+        elif self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL):
             self.wait("饭团余额更新", lambda image: self.v.page(image, "work")
                       and changed_text(frame, image, (286, 7, 34, 18)))
             self.wait("打工派遣提示消失", self.guard("work", "work_notice_clear"))

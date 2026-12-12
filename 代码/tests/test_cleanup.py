@@ -28,6 +28,18 @@ class CleanupTests(unittest.TestCase):
     def candidates(self):
         return cleanup_candidates(self.root, self.cutoff)
 
+    def test_implicit_pending_resource_is_protected(self):
+        make_record(self.root, "运行-20251231-120000-abcdefgh")
+        plan = {"事件": "本轮计划", "模式": "run", "委托上限": 2, "任务": ["commissions"]}
+        attempt = {"事件": "准备确认资源", "任务键": "commissions"}
+        result = {"事件": "任务结果", "任务键": "commissions", "结果": "已完成"}
+        for index, entries in enumerate(([attempt], [plan, attempt], [plan, attempt, result])):
+            folder = make_record(self.root, f"运行-2025010{index+1}-120000-abcdefgh")
+            with (folder / "步骤.jsonl").open("w", encoding="utf-8") as stream:
+                for entry in [*entries, {"事件": "中止"}]:
+                    stream.write(json.dumps(entry) + "\n")
+        self.assertEqual([r.path for r in self.candidates()], [folder])
+
     def test_keep_latest_and_only_move_approved_expired_records(self):
         old = make_record(self.root, "运行-20250101-091000-a2345678", "中止", 截图="001 中止.png")
         (old / "001 中止.png").write_bytes(b"sample")

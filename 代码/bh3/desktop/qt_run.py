@@ -211,7 +211,7 @@ class RunController:
         if self.mode in ("run", "debug"):
             self.run_result.consume(entries)
             self.refresh_run_result()
-            self.progress.setValue(len(self.run_result.with_result("已完成", "部分完成", "已跳过")))
+            self.progress.setValue(self.run_result.processed)
             self.progress_text.setText(f"{self.progress.value()} / {self.total_steps} 已处理")
         latest = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据")), None)
         if latest:
@@ -287,13 +287,22 @@ class RunController:
             self.progress.setValue(int(exit_code == 0))
             self.progress_text.setText(outcome)
             self.refresh_run_result()
-        elif exit_code == 0:
-            self.set_status("已完成", "done")
-            self.stage.setText("预演完成" if self.mode == "preview" else "已返回舰桥")
-            self.progress.setValue(self.total_steps)
-            self.progress_text.setText(f"{self.total_steps} / {self.total_steps} 已处理")
         elif stopped:
             self.set_status("已停止")
+            self.stage.setText("用户停止运行")
+        elif exit_code == 0 and self.mode == "preview":
+            self.set_status("已完成", "done")
+            self.stage.setText("预演完成")
+            self.progress.setValue(self.total_steps)
+            self.progress_text.setText(f"{self.total_steps} / {self.total_steps} 已处理")
+        elif exit_code == 0:
+            status, tone = self.run_result.finish_status(self.total_steps)
+            self.set_status(status, tone)
+            stage = "已返回舰桥" if self.run_result.returned_to_bridge else "本轮结束"
+            self.stage.setText(f"{stage} · {status}" if tone != "done" else stage)
+            self.overlay.task = f"本轮 · {status}"
+            self.overlay.tone = "success_text" if tone == "done" else "warning_text"
+            self.overlay.update()
         else:
             self.set_status("运行中止", "error")
             if self.screenshot.original.isNull():

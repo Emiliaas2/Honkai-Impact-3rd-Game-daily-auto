@@ -134,7 +134,8 @@ class ReplayDaily(Daily):
         tail = self.chunk.click.get("步骤", "") if self.chunk.click else "记录结束"
         raise ReplayGap(f"等待「{label}」时缺少匹配的截图。历史下一步为「{tail}」。")
 
-    def wait_key(self, label, condition, point, *, keys, timeout, during_login=False):
+    def wait_key(self, label, condition, point, *, keys, timeout, during_login=False, can_confirm=None):
+        # 回放不发送按键，下一次 tap 会对录制的确认画面执行同一可用性检查。
         del condition, point, timeout, during_login
         check_cancel(self.args)
         if self.chunk.click is None:
