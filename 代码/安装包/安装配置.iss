@@ -38,3 +38,36 @@ Name: "{autoprograms}\崩坏3日常清理"; Filename: "{app}\BH3Daily.exe"
 
 [Run]
 Filename: "{app}\BH3Daily.exe"; Description: "打开崩坏3日常清理"; Flags: nowait postinstall skipifsilent shellexec
+
+[Code]
+const
+  GenericWrite = $40000000;
+  ShareReadWriteDelete = 7;
+  OpenExisting = 3;
+  SharingViolation = 32;
+
+function CreateFileW(FileName: String; DesiredAccess, ShareMode: Cardinal;
+  SecurityAttributes: LongInt; CreationDisposition, Flags: Cardinal;
+  TemplateFile: LongInt): LongInt;
+  external 'CreateFileW@kernel32.dll stdcall';
+
+function CloseHandle(Handle: LongInt): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  AppExe: String;
+  Handle: LongInt;
+begin
+  Result := '';
+  AppExe := ExpandConstant('{app}\BH3Daily.exe');
+  if not FileExists(AppExe) then
+    Exit;
+
+  { Windows rejects write access while the existing EXE is running. }
+  Handle := CreateFileW(AppExe, GenericWrite, ShareReadWriteDelete, 0, OpenExisting, 0, 0);
+  if Handle <> -1 then
+    CloseHandle(Handle)
+  else if DLLGetLastError = SharingViolation then
+    Result := '旧版「崩坏3日常清理」仍在运行，或程序文件正被占用。请退出旧版后重新运行安装程序。';
+end;
