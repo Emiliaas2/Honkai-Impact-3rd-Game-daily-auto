@@ -32,6 +32,9 @@ class LoginTasks:
             if "expedition_rewards" in self.selected:
                 recovery = ("reward_expedition",)
                 entry.append(self.guard("reward_expedition"))
+            if self.selected & {"early_tasks", "daily_rewards"}:
+                recovery += ("reward_high",)
+                entry.append(self.guard("reward_high"))
             subpages = (*RESUME_MAIN_PAGES, "home", "work")
             recovery += subpages
             entry.extend(self.guard(page, point=MAIN if page in RESUME_MAIN_PAGES else BACK) for page in subpages)
@@ -47,6 +50,9 @@ class LoginTasks:
                                    stable_for=1, during_login=True)
         page = (pages + recovery)[current]
         if page in recovery:
+            if page == "reward_high":
+                self.dismiss_reward("reward_high", "续跑前确认任务奖励")
+                page = "tasks"
             if page == "reward_expedition":
                 self.dismiss_reward("reward_expedition", "远征奖励确定")
                 page = "expedition"

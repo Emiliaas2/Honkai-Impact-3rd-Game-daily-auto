@@ -106,6 +106,16 @@ class PreviewTests(unittest.TestCase):
         self.assertFalse(self.vision.page(image, "sign_reward"))
         self.assertFalse(self.vision.page(self.vision.read(5), "sign_reward"))
 
+    def test_tasks_confirmation_with_occluded_button_center(self):
+        image = bytearray(self.vision.read(53))
+        for row in range(284, 297):
+            start = (row * WIDTH + 294) * 3
+            image[start:start + 93 * 3] = bytes((52, 222, 255)) * 93
+            center = (row * WIDTH + 330) * 3
+            image[center:center + 21 * 3] = bytes(21 * 3)
+        self.assertEqual(preview_action(self.vision, image, {"early_tasks"}).point, (340, 290))
+        self.assertIsNone(preview_action(self.vision, image, {"sign"}).point)
+
     def test_preview_never_uses_real_input_or_capture(self):
         with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \
                 patch.object(Interaction, "read", side_effect=AssertionError("实机截图")), \

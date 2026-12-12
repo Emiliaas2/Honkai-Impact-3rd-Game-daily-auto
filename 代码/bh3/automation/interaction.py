@@ -242,8 +242,8 @@ class Interaction:
 
     def dismiss_reward(self, page, label):
         point = (340, 292) if page == "recycle_reward" else CONFIRM
-        # 远征奖励页本身已经校验确认按钮和远征标签。
-        check = self.guard(page, point=None if page == "reward_expedition" else point)
+        # 远征和作战任务奖励页已各自校验确认按钮。
+        check = self.guard(page, point=None if page in {"reward_expedition", "reward_high"} else point)
         self.tap(label, point, check)
 
     def execute_step(self, key, action):

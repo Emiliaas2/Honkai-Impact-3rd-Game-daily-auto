@@ -111,7 +111,6 @@ REGIONS = {
 REWARD_UNDERLAYS = {
     "pool_reward": "pool_underlay",
     "work_reward": "work_underlay",
-    "reward_high": "tasks_underlay",
     "reward_medium": "materials_underlay",
 }
 
@@ -336,6 +335,12 @@ class Vision:
             return self.task_tab_target(image) is not None
         if name == "reward_expedition":
             return yellow(image, REWARD_CONFIRM) and self.expedition_tabs(image)
+        if name == "reward_high":
+            x, y = REWARD_CONFIRM
+            # 光标或「确定」文字可能挡住按钮中间，保留两侧的底色校验。
+            return (match(name) and match("tasks_underlay")
+                    and (yellow(image, (x, y))
+                         or (yellow(image, (x - 36, y)) and yellow(image, (x + 36, y)))))
         if name == "recommend_no_material":
             return match("recommend") and match("recommend_home") and not match("material_card")
         if name == "sortie_material_entry":
