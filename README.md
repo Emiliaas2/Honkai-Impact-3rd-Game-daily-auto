@@ -8,7 +8,7 @@
 
 ## 使用 EXE 安装版
 
-安装版适用于 Windows x64，自带 Python 和图形界面依赖。本机安装包位于 `发布` 目录，文件名包含发布版本，例如 `BH3Daily-Setup-v2026.12.9.1.exe`。安装包发布后可从 [GitHub Releases](https://github.com/Emiliaas2/Honkai-Impact-3rd-Game-daily-auto/releases) 下载。
+安装版适用于 Windows x64，自带 Python 和图形界面依赖。本机安装包位于 `发布` 目录，文件名为 `BH3Daily-Setup-v<版本号>.exe`，构建时读取 [VERSION](<代码/安装包/VERSION>)。安装包发布后可从 [GitHub Releases](https://github.com/Emiliaas2/Honkai-Impact-3rd-Game-daily-auto/releases) 下载。
 
 1. 双击对应版本的安装包，按向导完成安装。
 2. 从开始菜单打开「崩坏3日常清理」，在 Windows 管理员权限提示中点「是」。
@@ -36,5 +36,7 @@
 | [代码](<代码/>) | 程序、启动脚本、图标资源和安装包构建配置。 |
 | [标记图片](<标记图片/>) | 01–58、68 号识别参考图、[59–67 号补充样本](<标记图片/补充样本/>)和 [标记位置](<标记图片/标记位置.md>)。 |
 | [文档](<文档/>) | [使用说明](<文档/使用说明.md>)、[可编辑流程图](<文档/崩坏3一条龙运行流程.drawio>)、[日常清理方案](<文档/崩坏3日常清理方案.md>)和 [更新记录](<文档/CHANGELOG.md>)。 |
+
+维护时可查阅[项目审查与整改清单](<文档/项目审查与整改清单.md>)中的验证结果和待补样本。
 
 源码版的测试日志在 `代码/运行记录`。安装包、运行记录、本机设置和原始截图由 `.gitignore` 排除。
