@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import main
 from bh3.automation.interaction import Interaction
-from bh3.storage.debug_trace import DebugTrace
+from bh3.storage.debug_trace import DebugTrace, create_record_directory
 from bh3.storage.run_history import SOURCE, latest_progress, select_run
 from bh3.windows.game_lock import GameBusy, exclusive_game
 from bh3.windows.win32 import GameWindow
@@ -25,6 +25,18 @@ class SafetyTests(unittest.TestCase):
         self.game = Mock(pid=os.getpid())
         self.args = SimpleNamespace(debug=False, run=True, no_history=True, live_events=False,
                                     output=self.root, launch_game=True, game_settings=None, wait=0)
+
+    @patch("bh3.storage.debug_trace.datetime")
+    def test_record_names_with_ascii_only_time_format(self, clock):
+        def format_time(pattern):
+            pattern.encode("ascii")
+            return "20261213-132457"
+
+        clock.now.return_value.strftime.side_effect = format_time
+        for kind in ("运行", "调试", "预演"):
+            folder = create_record_directory(self.root, kind)
+            self.assertTrue(folder.is_dir())
+            self.assertTrue(folder.name.startswith(f"{kind}-20261213-132457-"))
 
     def saved_run(self):
         trace = DebugTrace(self.root)

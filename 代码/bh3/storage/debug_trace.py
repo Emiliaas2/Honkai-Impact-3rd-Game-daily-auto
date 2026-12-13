@@ -26,7 +26,9 @@ class LiveTrace:
 
 def create_record_directory(output, kind):
     output.mkdir(parents=True, exist_ok=True)
-    prefix = datetime.now().strftime(f"{kind}-%Y%m%d-%H%M%S-")
+    # Windows 的 strftime 可能使用无法编码中文的系统区域设置。
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    prefix = f"{kind}-{timestamp}-"
     return Path(tempfile.mkdtemp(prefix=prefix, dir=output))
 
 
