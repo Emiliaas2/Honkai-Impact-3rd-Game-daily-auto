@@ -1,6 +1,6 @@
 """作战任务、历练值和材料减负。"""
 
-from .resources import material_stamina, sweep_cost
+from .resources import material_stamina
 from .targets import MAIN
 from .vision import (
     RECOMMEND_HOME,
@@ -72,25 +72,31 @@ class MissionTasks:
             if before is None:
                 raise RuntimeError("无法读取减负前体力，未打开日常减负。")
             self.tap("打开日常减负", (612, 351), lambda image: ready(image) and material_stamina(image) == before)
-            _, dialog = self.wait("日常减负消耗", self.guard("reduce_confirm"))
-            cost = sweep_cost(dialog)
-            if not cost or cost > before[0]:
-                raise RuntimeError("无法核对减负体力消耗或体力不足，未确认减负。")
-            if self.confirm_sweep(cost):
+            if self.confirm_sweep():
                 self.dismiss_reward("reward_medium", "减负奖励确定")
-                expected = (before[0] - cost, before[1])
-                self.wait("减负后体力更新", lambda image: self.v.page(image, "materials")
-                          and material_stamina(image) == expected, stable_for=0.45)
-                self.report_result("material_sweep", "已完成", f"体力 {before[0]} → {expected[0]}，消耗 {cost}。")
+                after = None
+
+                def decreased(image):
+                    nonlocal after
+                    previous = after
+                    after = material_stamina(image) if materials(image) else None
+                    if after is None or after[1] != before[1] or after[0] >= before[0]:
+                        after = None
+                        return False
+                    # 读数跳变时重新计时，避免把过渡画面当成最终余额。
+                    return previous is None or previous == after
+
+                self.wait("减负后体力更新", decreased, stable_for=0.45)
+                self.report_result("material_sweep", "已完成",
+                                   f"体力 {before[0]} → {after[0]}，净减少 {before[0] - after[0]} 点。")
             else:
                 self.report_result("material_sweep", "已跳过", "单步调试中取消了减负。")
         else:
             self.report_result("material_sweep", "已跳过", "未识别到可用的一键减负按钮。")
         self.tap("材料活动主菜单", MAIN, materials)
 
-    def confirm_sweep(self, cost=None):
-        return self.confirm_resource("材料远征减负", self.guard("reduce_confirm"), (340, 281), (511, 81),
-                                     verify=lambda image: bool(cost) and sweep_cost(image) == cost)
+    def confirm_sweep(self):
+        return self.confirm_resource("材料远征减负", self.guard("reduce_confirm"), (340, 281), (511, 81))
 
     def leave_recommendation(self):
         self.tap("推荐页返回舰桥", RECOMMEND_HOME, self.guard("recommend_no_material"))

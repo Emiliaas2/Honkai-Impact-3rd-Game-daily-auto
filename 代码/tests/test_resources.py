@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
-from bh3.automation.resources import commissions_left, food_balance, sweep_cost, work_projection
+from bh3.automation.resources import commissions_left, food_balance, work_projection
 from bh3.windows.win32 import HEIGHT, WIDTH, WindowNotReady
 
 
@@ -92,11 +92,16 @@ class ResourceTests(unittest.TestCase):
         self.assertIn("work_dispatch", d.selected)
         self.assertFalse(d.resource_attempted)
 
-    def test_sweep_cost_rejects_missing_digits(self):
-        draw(self.frame, 374, 223, [4, 6, 2046, 2047, 1023, 0, 927, 1983, 1567, 1563, 2043, 1011], 11)
-        self.assertIsNone(sweep_cost(self.frame))
-        draw(self.frame, 369, 223, [6, 6, 2047, 2047], 11)
-        self.assertEqual(sweep_cost(self.frame), 115)
+    def test_sweep_requires_reward(self):
+        d = self.daily
+        d.wait = Mock(return_value=(0, self.frame))
+        d.confirm_sweep = Mock(return_value=True)
+        d.dismiss_reward.side_effect = RuntimeError("未找到奖励")
+        with patch("bh3.automation.missions.material_stamina", return_value=(192, 240)):
+            with self.assertRaisesRegex(RuntimeError, "未找到奖励"):
+                d.materials_screen()
+        d.dismiss_reward.assert_called_once_with("reward_medium", "减负奖励确定")
+        d.trace.record.assert_not_called()
 
     @patch("bh3.automation.fleet.yellow", return_value=True)
     @patch("bh3.automation.fleet.commissions_left", side_effect=lambda frame: frame)
@@ -143,22 +148,31 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(d.trace.record.call_args.kwargs["结果"], "已跳过")
 
     @patch("bh3.automation.missions.material_stamina", side_effect=lambda frame: frame)
-    @patch("bh3.automation.missions.sweep_cost", return_value=115)
-    def test_sweep_checks_exact_cost_and_limit(self, cost, read):
+    def test_sweep_requires_stable_drop_and_same_limit(self, read):
         d = self.daily
         d.confirm_sweep = Mock(return_value=True)
-        d.wait = Mock(return_value=(0, (191, 240)))
+
+        def wait(label, check, *other, **kwargs):
+            if label == "材料活动":
+                return 0, (192, 240)
+            d.dismiss_reward.assert_called_once_with("reward_medium", "减负奖励确定")
+            self.assertEqual(kwargs["stable_for"], 0.45)
+            for invalid in (None, (192, 240), (193, 240), (97, 241)):
+                self.assertFalse(check(invalid))
+            self.assertTrue(check((96, 240)))
+            self.assertFalse(check((97, 240)))
+            self.assertTrue(check((97, 240)))
+            return 0, (97, 240)
+
+        d.wait = wait
         d.materials_screen()
-        check = d.wait.call_args.args[1]
-        self.assertTrue(check((76, 240)))
-        for invalid in (None, (191, 240), (77, 240), (76, 241)):
-            self.assertFalse(check(invalid))
+        self.assertIn("净减少 95 点", d.trace.record.call_args.kwargs["原因"])
         d.confirm_sweep.return_value = False
         d.materials_screen()
         self.assertEqual(d.trace.record.call_args.kwargs["结果"], "已跳过")
-        for invalid_cost in (0, None, 192):
-            cost.return_value = invalid_cost
-            with self.assertRaisesRegex(RuntimeError, "未确认"):
+        d.dismiss_reward.assert_called_once()
+        with patch("bh3.automation.missions.material_stamina", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "无法读取"):
                 d.materials_screen()
         self.assertEqual(d.confirm_sweep.call_count, 2)
 

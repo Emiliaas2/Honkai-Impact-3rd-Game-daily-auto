@@ -52,7 +52,7 @@ DIALOG = {
     "8": [(988, 2046, 1590, 1654, 2046, 460), (392, 1022, 2046, 1590, 2046, 1020)],
 }
 
-# 打工弹窗的白字与红字分别匹配，避免窄字形影响减负费用识别。
+# 打工弹窗的白字与红字分别匹配。
 WORK_BEFORE = DIALOG | {"9": [(24, 1918, 1662, 1638, 2046, 1020)]}
 WORK_AFTER = WORK_BEFORE | {"1": DIALOG["1"] + [(12, 1022, 2046)]}
 
@@ -118,12 +118,3 @@ def work_projection(frame):
 
 def material_stamina(frame):
     return _decode(columns(frame, 348, 15, 64, 11, True), MATERIAL)
-
-
-def sweep_cost(frame):
-    line = columns(frame, 368, 223, 23, 11)
-    ink = [i for i, col in enumerate(line) if col]
-    # 消耗量和乘号整体居中，拒绝只剩后两位的读数。
-    if not ink or abs(ink[0] + ink[-1] - 18) > 3:
-        return None
-    return _amount(line, DIALOG)
