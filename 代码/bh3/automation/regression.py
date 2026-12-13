@@ -22,8 +22,8 @@ def check_samples(vision, directory):
         60: vision.benefit_state(samples[60], "month") == "done",
         61: commissions_left(vision.read(15)) is None and commissions_left(samples[61]) == 2,
         62: vision.page(samples[62], "contribution"),
-        63: vision.page(samples[63], "expedition") and before == Reading(61, 240, 240, 480),
-        64: (vision.page(samples[64], "expedition") and after == Reading(29, 240, 208, 480)
+        63: vision.page(samples[63], "expedition") and before == Reading(240, 480),
+        64: (vision.page(samples[64], "expedition") and after == Reading(208, 480)
              and before is not None and before.spent(after) == 32),
         65: vision.page(samples[65], "work") and vision.has(samples[65], "work_none"),
         66: vision.has(samples[66], "daily_done"),

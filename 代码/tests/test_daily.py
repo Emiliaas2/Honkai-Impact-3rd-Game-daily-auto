@@ -31,14 +31,13 @@ class DailyTests(unittest.TestCase):
 
     def test_expedition_samples(self):
         before, after = map(read_expedition, (self.before, self.after))
-        self.assertEqual(before, Reading(61, 240, 240, 480))
-        self.assertEqual(after, Reading(29, 240, 208, 480))
+        self.assertEqual(before, Reading(240, 480))
+        self.assertEqual(after, Reading(208, 480))
         self.assertEqual(before.spent(after), 32)
         self.assertIsNone(after.spent(before))
         self.assertIsNone(before.spent(before))
-        self.assertIsNone(before.spent(Reading(30, 240, 208, 480)))
-        self.assertIsNone(before.spent(Reading(29, 250, 208, 480)))
-        self.assertIsNone(before.spent(Reading(29, 240, 208, 490)))
+        self.assertEqual(before.spent(Reading(0, 480)), 240)
+        self.assertIsNone(before.spent(Reading(208, 490)))
 
     def test_resource_button_guards_in_both_modes(self):
         daily = self.daily("commissions")
@@ -73,12 +72,12 @@ class DailyTests(unittest.TestCase):
                 daily.check_stop()
 
     def test_unreadable_expedition_does_not_spend(self):
-        for x, y, width, height in ((358, 15, 11, 11), (335, 62, 6, 10)):
+        for x, y, width, height in ((346, 15, 68, 11), (335, 62, 6, 10)):
             covered = bytearray(self.before)
             for row in range(y, y + height):
                 start = (row * 680 + x) * 3
                 covered[start:start + width * 3] = bytes(width * 3)
-            self.assertIsNone(read_expedition(covered))
+            self.assertEqual(read_expedition(covered), Reading(240, 480) if y == 15 else None)
 
         # 34 号仅保留派遣按钮和页面特征，读数已遮挡。
         frame = self.vision.read(34)
@@ -89,17 +88,17 @@ class DailyTests(unittest.TestCase):
             daily.expedition_dispatch()
         daily.tap.assert_not_called()
 
-    def test_expedition_requires_equal_spending_even_with_new_rows(self):
-        for increased, stamina in ((False, 29), (True, 29), (True, 30), (True, None)):
-            with self.subTest(increased=increased, stamina=stamina):
+    def test_expedition_requires_quota_drop_with_optional_new_rows(self):
+        for increased, quota in ((False, 208), (True, 208), (True, 240), (True, 241), (True, None)):
+            with self.subTest(increased=increased, quota=quota):
                 daily = self.daily("expedition_dispatch")
                 daily.confirm_resource = Mock(return_value=True)
                 daily.v = Mock(wraps=self.vision)
                 daily.v.has.side_effect = lambda image, name, dy: (
                     name == "expedition_new" or (increased and image is self.after and dy == 0)
                 )
-                readings = {self.before: Reading(61, 240, 240, 480),
-                            self.after: Reading(stamina, 240, 208, 480) if stamina is not None else None}
+                readings = {self.before: Reading(240, 480),
+                            self.after: Reading(quota, 480) if quota is not None else None}
 
                 def wait(label, condition, **kwargs):
                     frame = self.before if label == "远征派遣状态" else self.after
@@ -111,13 +110,13 @@ class DailyTests(unittest.TestCase):
 
                 daily.wait = wait
                 with patch("bh3.automation.home.read_expedition", side_effect=readings.get):
-                    if stamina != 29:
+                    if quota != 208:
                         with self.assertRaisesRegex(RuntimeError, "待核对"):
                             daily.expedition_dispatch()
                     else:
                         daily.expedition_dispatch()
                 entry = daily.trace.record.call_args.kwargs
-                self.assertEqual(entry["结果"], "已完成" if stamina == 29 else "待核对")
+                self.assertEqual(entry["结果"], "已完成" if quota == 208 else "待核对")
                 self.assertIn("远征中 0 → " + str(int(increased)), entry["原因"])
 
     def test_unselected_popups_wait_for_manual_input(self):

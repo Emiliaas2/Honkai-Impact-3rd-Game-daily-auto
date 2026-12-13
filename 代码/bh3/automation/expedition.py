@@ -1,4 +1,4 @@
-"""远征页的两个数字计数器。只依赖 680×382 的 BGR 画面。"""
+"""远征额度识别及材料减负使用的体力字形。只依赖 680×382 的 BGR 画面。"""
 
 from dataclasses import dataclass
 
@@ -82,19 +82,17 @@ QUOTA = {
 
 @dataclass(frozen=True)
 class Reading:
-    stamina: int
-    stamina_limit: int
     quota: int
     quota_limit: int
 
     def spent(self, after):
-        if self.stamina_limit != after.stamina_limit or self.quota_limit != after.quota_limit:
+        if self.quota_limit != after.quota_limit:
             return None
-        amount = self.stamina - after.stamina
-        return amount if amount > 0 and amount == self.quota - after.quota else None
+        amount = self.quota - after.quota
+        return amount if amount > 0 else None
 
     def __str__(self):
-        return f"体力 {self.stamina}/{self.stamina_limit}，额度 {self.quota}/{self.quota_limit}"
+        return f"额度 {self.quota}/{self.quota_limit}"
 
 
 def _decode(columns, font):
@@ -117,8 +115,7 @@ def _decode(columns, font):
 
 
 def read_expedition(frame):
-    stamina = _decode(columns(frame, 348, 15, 64, 11, True), STAMINA)
     quota = _decode(columns(frame, 329, 62, 52, 10, False), QUOTA)
-    if stamina is None or quota is None or quota[0] > quota[1]:
+    if quota is None or quota[0] > quota[1]:
         return None
-    return Reading(*stamina, *quota)
+    return Reading(*quota)

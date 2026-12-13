@@ -94,7 +94,7 @@ class HomeTasks:
             return
         before = read_expedition(frame)
         if before is None:
-            raise RuntimeError("无法读取派遣前的体力和远征额度，未点击一键远征。")
+            raise RuntimeError("无法读取派遣前的远征额度，未点击一键远征。")
         active_before = active_count(frame)
         self.log(f"远征派遣前 · {before}，远征中 {active_before} 项。", flush=True)
         self.tap("一键远征", (616, 353), lambda image: can_dispatch(image) and read_expedition(image) == before)
@@ -113,7 +113,7 @@ class HomeTasks:
             previous = after
             after = read_expedition(image)
             active_after = active_count(image)
-            # 数字变化时重新计时，列表增加也不能覆盖消耗不一致。
+            # 额度变化时重新计时，列表增加不能代替额度下降。
             return (after is not None and before.spent(after) is not None
                     and (previous is None or before.spent(previous) is None or previous == after))
 
@@ -132,10 +132,10 @@ class HomeTasks:
             if self.last is not None and dialog(self.last):
                 reason += " 最后一张截图仍显示派遣确认框。"
             elif after is not None and before.spent(after) is None:
-                reason += f" 体力差值 {before.stamina - after.stamina}，额度差值 {before.quota - after.quota}，未通过消耗校验。"
+                reason += f" 额度差值 {before.quota - after.quota}，未通过消耗校验。"
             self.report_result("expedition_dispatch", "待核对", reason)
             raise RuntimeError(f"远征派遣结果待核对。{reason}") from error
-        reason = f"{summary()}体力和额度均消耗 {before.spent(after)} 点。"
+        reason = f"{summary()}远征额度消耗 {before.spent(after)} 点。"
         if active_after > active_before:
             reason += "列表也出现了新的远征中项目。"
         self.report_result("expedition_dispatch", "已完成", reason)
