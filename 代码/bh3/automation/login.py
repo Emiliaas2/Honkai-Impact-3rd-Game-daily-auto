@@ -17,6 +17,7 @@ from .vision import (
     LOGIN_EVENT_CLOSE,
     MONTH_REWARD_CONFIRM,
     SIGN_REWARD_CONFIRM,
+    WORK_DISPATCH_CANCEL,
     yellow,
 )
 
@@ -42,8 +43,9 @@ class LoginTasks:
                 recovery += ("contribution_reward",)
                 entry.append(self.guard("contribution_reward", point=CONFIRM))
             if "work_dispatch" in self.selected:
-                recovery += ("work_dispatch_unavailable",)
+                recovery += ("work_dispatch_unavailable", "work_dispatch")
                 entry.append(self.guard("work_dispatch_unavailable"))
+                entry.append(self.guard("work_dispatch", "work_dispatch_cancel"))
             self.log("正在识别当前游戏页面。若停在未识别的弹窗，请先在游戏中处理。", flush=True)
         self.log("正在识别进入游戏入口。若游戏要求输入账号或完成验证，请在游戏窗口处理。", flush=True)
         current, frame = self.wait("进入游戏入口或游戏内页面", *entry, timeout=LOGIN_TIMEOUT,
@@ -59,7 +61,12 @@ class LoginTasks:
             if page == "contribution_reward":
                 self.dismiss_reward("contribution_reward", "舰团贡献奖励确定")
                 page = "contribution"
-            if page == "work_dispatch_unavailable":
+            if page == "work_dispatch":
+                # 旧弹窗遮住了列表余额，取消后由正常流程重新读数和核对。
+                self.tap("续跑前取消旧打工确认", WORK_DISPATCH_CANCEL,
+                         self.guard("work_dispatch", "work_dispatch_cancel"))
+                page = "work"
+            elif page == "work_dispatch_unavailable":
                 self.execute_step("work_dispatch", self.cancel_unavailable_work)
                 self.selected -= {"work_dispatch"}
                 page = "work"

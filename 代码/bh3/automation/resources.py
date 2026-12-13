@@ -32,7 +32,8 @@ FOOD = {
     "6": [(256, 2044, 4095, 3703, 3171, 4070, 2030, 512), (384, 2044, 4095, 3187, 3427, 4078, 2022)],
     "7": [(2306, 4034, 751, 127, 22), (1, 3459, 1986, 126, 62, 2), (1, 3331, 4035, 751, 63, 22)],
     "8": [(1996, 4095, 3703, 3187, 4094, 2046, 532), (392, 2014, 4095, 3699, 3447, 4094, 2046, 16)],
-    "9": [(1660, 3711, 3703, 3171, 4078, 2046, 624)],
+    "9": [(1660, 3711, 3703, 3171, 4078, 2046, 624),
+          (8, 1663, 3711, 3187, 3567, 2046, 2046, 16)],
 }
 
 DIALOG = {
@@ -50,6 +51,10 @@ DIALOG = {
     "7": [(2, 1986, 1014, 62, 6), (2, 1990, 510, 30)],
     "8": [(988, 2046, 1590, 1654, 2046, 460), (392, 1022, 2046, 1590, 2046, 1020)],
 }
+
+# 打工弹窗的白字与红字分别匹配，避免窄字形影响减负费用识别。
+WORK_BEFORE = DIALOG | {"9": [(24, 1918, 1662, 1638, 2046, 1020)]}
+WORK_AFTER = WORK_BEFORE | {"1": DIALOG["1"] + [(12, 1022, 2046)]}
 
 MATERIAL = STAMINA | {
     "3": STAMINA["3"] + [(900, 1926, 1794, 1782, 1022, 280)],
@@ -77,10 +82,12 @@ def _amount(line, font):
 
 
 def food_balance(frame):
-    line = columns(frame, 301, 9, 34, 12, True, threshold=190)
+    line = columns(frame, 300, 9, 36, 12, True, threshold=190)
     # 左对齐，余额和斜线之间有至少三列空白。要求斜线存在，避免截断读数。
-    if not line[0]:
+    start = next((i for i in range(3) if line[i]), None)
+    if start is None:
         return None
+    line = line[start:]
     for i in range(4, 26):
         if not any(line[i:i + 3]):
             slash = next((j for j in range(i + 3, i + 6) if line[j]), None)
@@ -90,15 +97,20 @@ def food_balance(frame):
     return None
 
 
-def work_projection(frame):
+def work_readings(frame):
+    before = _amount(columns(frame, 121, 72, 24, 11), WORK_BEFORE)
     # 红色预计余额后有一段空白和括号提示。
     line = columns(frame, 145, 72, 37, 11, red=True)
     start = next((i for i, col in enumerate(line) if col), None)
-    if start is None or start > 14:
-        return None
+    if start is None or start > 15:
+        return before, None
     end = next((i for i in range(start, len(line) - 3) if not any(line[i:i + 4])), None)
-    before = _amount(columns(frame, 121, 72, 24, 11), DIALOG)
-    after = _amount(line[start:end], DIALOG) if end else None
+    after = _amount(line[start:end], WORK_AFTER) if end else None
+    return before, after
+
+
+def work_projection(frame):
+    before, after = work_readings(frame)
     if before is None or after is None or before <= after:
         return None
     return before, after

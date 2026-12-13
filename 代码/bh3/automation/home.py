@@ -1,7 +1,7 @@
 """家园金币、远征和打工。"""
 
 from .expedition import read_expedition
-from .resources import food_balance, work_projection
+from .resources import food_balance, work_projection, work_readings
 from .targets import (
     BACK,
     EXPEDITION_CLAIM,
@@ -157,20 +157,35 @@ class HomeTasks:
         if not yellow(frame, (534, 361)):
             self.report_result("work_dispatch", "已跳过", "一键打工按钮当前不可用。")
             return
-        self.tap("一键打工", (534, 361), self.guard("work", point=(534, 361)))
+        ready = self.guard("work", point=(534, 361))
+        if food_balance(frame) is None:
+            _, frame = self.wait("打工顶部饭团余额", lambda image: ready(image) and food_balance(image) is not None,
+                                 stable_for=0.45, timeout=3)
+        balance = food_balance(frame)
+        self.tap("一键打工", (534, 361), lambda image: ready(image) and food_balance(image) == balance)
         self.work_dialog(frame)
 
     def work_dialog(self, frame):
         x, y = WORK_DISPATCH_CONFIRM
         ready = self.guard("work_dispatch", point=(x + 35, y))
         unavailable = self.guard("work_dispatch_unavailable")
-        state, dialog = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
-        if state == 0:
-            self.cancel_unavailable_work()
-            return
-        projection = work_projection(dialog)
-        if projection is None or food_balance(frame) != projection[0]:
-            raise RuntimeError("饭团余额或预计消耗无法核对，未确认打工派遣。")
+        balance = food_balance(frame)
+        # 只重读确认框，不重开弹窗，也不重复发送确认。
+        for attempt in range(3):
+            state, dialog = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
+            if state == 0:
+                self.cancel_unavailable_work()
+                return
+            projection = work_projection(dialog)
+            if projection is not None and balance == projection[0]:
+                break
+            initial, expected = projection or work_readings(dialog)
+            values = (("顶部余额", balance), ("弹窗原余额", initial), ("预计余额", expected))
+            detail = "，".join(f"{key} {value if value is not None else '未识别'}" for key, value in values)
+            if attempt < 2:
+                self.log(f"重新读取饭团 {attempt + 1}/2 · {detail}", flush=True)
+        else:
+            raise RuntimeError(f"饭团核对失败，{detail}，未确认打工派遣。")
         before, after = projection
         if self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL,
                                  verify=lambda image: work_projection(image) == projection):

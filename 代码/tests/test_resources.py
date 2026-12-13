@@ -49,6 +49,49 @@ class ResourceTests(unittest.TestCase):
         draw(self.frame, 157, 72, [1822, 1926, 1766, 1662, 1564, 0, 900, 1926, 1574, 2046, 1022], 11, red=True)
         self.assertEqual(work_projection(self.frame), (448, 23))
 
+    def test_391_to_51_with_shift_and_connected_digits(self):
+        for dx in (-1, 0, 1):
+            image = self.frame.copy()
+            draw(image, 301 + dx, 9, [256, 1806, 3591, 3075, 3583, 2046, 2046, 0, 8, 1663,
+                                      3711, 3187, 3567, 2046, 2046, 16, 12, 12, 3566, 4094,
+                                      1662, 0, 0, 0, 0, 0, 3328, 704, 60, 20], 12, italic=True)
+            self.assertEqual(food_balance(image), 391)
+            draw(image, 123 + dx, 72, [910, 1798, 1590, 2046, 1020, 0, 24, 1918, 1662, 1638,
+                                        2046, 1020, 0, 12, 12, 2046, 2046], 11)
+            draw(image, 155 + dx, 72, [830, 1982, 1558, 1590, 2038, 480, 0, 12, 1022, 2046], 11, red=True)
+            self.assertEqual(work_projection(image), (391, 51))
+
+    @patch("bh3.automation.home.food_balance", return_value=391)
+    @patch("bh3.automation.home.work_projection")
+    def test_retry_only_reads_dialog(self, projection, balance):
+        d = self.daily
+        d.wait = Mock(return_value=(1, self.frame))
+        d.confirm_resource = Mock(return_value=False)
+        projection.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "顶部余额 391，弹窗原余额 未识别，预计余额 未识别"):
+            d.work_dialog(self.frame)
+        self.assertEqual(d.wait.call_count, 3)
+        d.confirm_resource.assert_not_called()
+        projection.side_effect = [None, (390, 51), (391, 51)]
+        d.work_dialog(self.frame)
+        d.confirm_resource.assert_called_once()
+        d.tap.assert_not_called()
+
+    def test_resume_cancels_old_dialog_before_rechecking(self):
+        d = self.daily
+        d.args.resume = True
+        d.v.page.side_effect = lambda image, page: page == image
+        d.v.has.return_value = True
+        def wait(label, *checks, **kwargs):
+            if label == "舰桥":
+                return 0, "bridge"
+            return next(i for i, check in enumerate(checks) if check("work_dispatch")), "work_dispatch"
+        d.wait = wait
+        self.assertTrue(d.start())
+        self.assertEqual(d.tap.call_args_list[0].args[0], "续跑前取消旧打工确认")
+        self.assertIn("work_dispatch", d.selected)
+        self.assertFalse(d.resource_attempted)
+
     def test_sweep_cost_rejects_missing_digits(self):
         draw(self.frame, 374, 223, [4, 6, 2046, 2047, 1023, 0, 927, 1983, 1567, 1563, 2043, 1011], 11)
         self.assertIsNone(sweep_cost(self.frame))
