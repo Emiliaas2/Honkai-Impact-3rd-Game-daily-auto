@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
-from bh3.automation.resources import commissions_left, food_balance, work_projection
+from bh3.automation.resources import commissions_left, food_balance, material_stamina, work_projection
 from bh3.windows.win32 import HEIGHT, WIDTH, WindowNotReady
 
 
@@ -26,6 +26,14 @@ class ResourceTests(unittest.TestCase):
         self.daily.tap = Mock()
         self.daily.log = Mock()
         self.daily.dismiss_reward = Mock()
+
+    def test_material_stamina_after_sweep(self):
+        # 材料页两位数余额，末位 8 曾与 0 和 9 混淆。
+        masks = [1934, 1998, 2022, 1654, 574, 8, 196, 1022, 1854, 1783, 1022, 1022, 8,
+                 0, 960, 1012, 382, 31, 0, 0, 654, 1934, 1998, 1654, 574, 8,
+                 192, 500, 414, 1022, 1022, 954, 448, 1022, 1918, 1794, 1014, 1022, 280]
+        draw(self.frame, 362, 15, masks, 11, italic=True)
+        self.assertEqual(material_stamina(self.frame), (28, 240))
 
     def test_commission_digits(self):
         self.assertIsNone(commissions_left(self.frame))
