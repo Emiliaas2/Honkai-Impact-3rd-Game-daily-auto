@@ -115,6 +115,34 @@ REWARD_UNDERLAYS = {
 }
 
 
+# 材料卡片「次数耗尽」文字的前 64 列，最右侧卡片只露出部分文字。
+# 每行最低位对应最左像素，按暗色笔画匹配，忽略卡片插图和体力栏。
+EXHAUSTED_LABEL = (
+    0xf8607ffe1f348038, 0xfdfc70303f3f8ff8, 0x70706000013f8e18,
+    0x30f86000000e0e1c, 0x70fc6000183580c8, 0xfc6060061b3480e0,
+    0x71fc740e1f2481e1, 0x30fc1ffe0e0001e1, 0x706000060e3183f0,
+    0xfdec00060e3fc330, 0x716c00060e318330, 0x316c00060e1b8738,
+    0x316c00061f1f0618, 0x736c000e1f0e0618, 0xf32c7ffe3b1b061c,
+)
+
+
+def exhausted_cards(image):
+    """统计可见的次数耗尽标记，允许卡片位置有少量偏移。"""
+    count = 0
+    for x in (99, 267, 436, 604):
+        rows = []
+        for y in range(262, 281):
+            start = (y * WIDTH + x - 3) * 3
+            rows.append(sum(1 << i for i in range(70)
+                            if max(image[start + 3*i:start + 3*i + 3]) < 115))
+        # 64 × 15 个像素中，允许约 15% 的抗锯齿差异。
+        if any(sum((((row >> dx) & 0xffffffffffffffff) ^ mask).bit_count()
+                   for row, mask in zip(rows[dy:], EXHAUSTED_LABEL)) <= 144
+               for dy in range(5) for dx in range(7)):
+            count += 1
+    return count
+
+
 class Pattern:
     def __init__(self, bgr, region):
         _, x, y, width, height, self.limit = region

@@ -1,6 +1,5 @@
 """作战任务、历练值和材料减负。"""
 
-from .resources import material_stamina
 from .targets import MAIN
 from .vision import (
     RECOMMEND_HOME,
@@ -8,6 +7,7 @@ from .vision import (
     SORTIE_MATERIAL_POINT,
     daily_reward_available,
     daily_reward_target,
+    exhausted_cards,
 )
 
 
@@ -68,27 +68,15 @@ class MissionTasks:
         ready = lambda image: materials(image) and self.v.reduce_available(image)
         state, frame = self.wait("材料活动", ready, materials, stable_for=0.65)
         if state == 0:
-            before = material_stamina(frame)
-            if before is None:
-                raise RuntimeError("无法读取减负前体力，未打开日常减负。")
-            self.tap("打开日常减负", (612, 351), lambda image: ready(image) and material_stamina(image) == before)
+            before = exhausted_cards(frame)
+            self.tap("打开日常减负", (612, 351),
+                     lambda image: ready(image) and exhausted_cards(image) == before)
             if self.confirm_sweep():
                 self.dismiss_reward("reward_medium", "减负奖励确定")
-                after = None
-
-                def decreased(image):
-                    nonlocal after
-                    previous = after
-                    after = material_stamina(image) if materials(image) else None
-                    if after is None or after[1] != before[1] or after[0] >= before[0]:
-                        after = None
-                        return False
-                    # 读数跳变时重新计时，避免把过渡画面当成最终余额。
-                    return previous is None or previous == after
-
-                self.wait("减负后体力更新", decreased, stable_for=0.45)
-                self.report_result("material_sweep", "已完成",
-                                   f"体力 {before[0]} → {after[0]}，净减少 {before[0] - after[0]} 点。")
+                self.wait("减负后新增次数耗尽标记",
+                          lambda image: materials(image) and exhausted_cards(image) > before,
+                          stable_for=0.45)
+                self.report_result("material_sweep", "已完成", "已领取奖励，材料活动页出现新增的次数耗尽标记。")
             else:
                 self.report_result("material_sweep", "已跳过", "单步调试中取消了减负。")
         else:

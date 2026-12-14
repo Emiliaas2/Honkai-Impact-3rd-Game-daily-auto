@@ -1,7 +1,6 @@
-"""舰团次数、打工饭团、减负体力的局部数字识别。"""
+"""舰团次数、打工饭团的局部数字识别。"""
 
 from .digits import columns, recognize
-from .expedition import STAMINA, _decode
 
 
 # 每列一个位掩码。列表、顶部余额和确认框分别使用不同的字号。
@@ -56,15 +55,6 @@ DIALOG = {
 WORK_BEFORE = DIALOG | {"9": [(24, 1918, 1662, 1638, 2046, 1020)]}
 WORK_AFTER = WORK_BEFORE | {"1": DIALOG["1"] + [(12, 1022, 2046)]}
 
-MATERIAL = STAMINA | {
-    "3": STAMINA["3"] + [(900, 1926, 1794, 1782, 1022, 280)],
-    "6": STAMINA["6"] + [(128, 1022, 2046, 1850, 2022, 998, 256)],
-    "7": STAMINA["7"] + [(2, 1990, 1014, 62, 14)],
-    "8": STAMINA["8"] + [(196, 1022, 1854, 1783, 1022, 1022, 8)],
-    "9": STAMINA["9"] + [(828, 1918, 1914, 1766, 1022, 376)],
-}
-
-
 def commissions_left(frame):
     text = recognize(columns(frame, 619, 348, 27, 14), COMMISSION)
     if text and len(text) == 3 and text.endswith("/8") and text[0].isdigit():
@@ -115,7 +105,3 @@ def work_projection(frame):
     if before is None or after is None or before <= after:
         return None
     return before, after
-
-
-def material_stamina(frame):
-    return _decode(columns(frame, 348, 15, 64, 11, True), MATERIAL)

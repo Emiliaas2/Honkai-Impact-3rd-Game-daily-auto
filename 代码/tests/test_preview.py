@@ -44,7 +44,7 @@ class PreviewTests(unittest.TestCase):
             (40, {"work_rewards"}, (31, 18)),
             (42, {"work_dispatch"}, (242, 329)),
             (42, {"work_rewards"}, None),
-            (47, {"material_sweep"}, None),  # 体力已遮挡
+            (47, {"material_sweep"}, (612, 351)),  # 体力栏遮挡不影响减负
             (47, {"daily_rewards"}, None),
             (54, {"early_tasks"}, (122, 18)),
             (54, {"daily_rewards"}, (646, 339)),
