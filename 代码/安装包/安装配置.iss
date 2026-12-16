@@ -34,7 +34,8 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Source: "{#AppFiles}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\崩坏3日常清理"; Filename: "{app}\BH3Daily.exe"
+Name: "{autoprograms}\崩坏3日常清理"; Filename: "{app}\BH3Daily.exe"; WorkingDir: "{app}"
+Name: "{userdesktop}\崩坏3日常清理"; Filename: "{app}\BH3Daily.exe"; WorkingDir: "{app}"
 
 [Run]
 Filename: "{app}\BH3Daily.exe"; Description: "打开崩坏3日常清理"; Flags: nowait postinstall skipifsilent shellexec

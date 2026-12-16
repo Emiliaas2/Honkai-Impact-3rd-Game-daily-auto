@@ -11,7 +11,7 @@
 安装版适用于 Windows x64，自带 Python 和图形界面依赖。本机安装包位于 `发布` 目录，文件名为 `BH3Daily-Setup-v<版本号>.exe`，构建时读取 [VERSION](<代码/安装包/VERSION>)。安装包发布后可从 [GitHub Releases](https://github.com/Emiliaas2/Honkai-Impact-3rd-Game-daily-auto/releases) 下载。
 
 1. 双击对应版本的安装包，按向导完成安装。
-2. 从开始菜单打开「崩坏3日常清理」，在 Windows 管理员权限提示中点「是」。
+2. 双击安装时自动创建的桌面快捷方式，或从开始菜单打开「崩坏3日常清理」，在 Windows 管理员权限提示中点「是」。
 3. 如果程序未找到游戏，点击右上角「游戏路径」，选择并保存 `BH3.exe`。
 4. 勾选要执行的任务，点击「自动运行」。也可以选择「预演」查看识别位置，或选择「单步调试」逐步确认。
 
