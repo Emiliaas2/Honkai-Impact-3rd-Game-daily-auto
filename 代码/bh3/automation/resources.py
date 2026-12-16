@@ -35,9 +35,9 @@ FOOD = {
           (8, 1663, 3711, 3187, 3567, 2046, 2046, 16)],
 }
 
-DIALOG = {
+WORK_AFTER = {
     "0": [(1020, 2046, 1542, 2046, 1020), (1020, 2046, 1542, 1542, 2046, 1020)],
-    "1": [(6, 6, 2047, 2047), (4, 6, 2046, 2047, 1023), (12, 12, 2046, 2046)],
+    "1": [(6, 6, 2047, 2047), (4, 6, 2046, 2047, 1023), (12, 12, 2046, 2046), (12, 1022, 2046)],
     "2": [(1822, 1926, 1766, 1662, 1564), (1548, 1934, 1990, 1662, 1598),
           (1806, 1935, 2019, 1663, 1598), (1548, 1950, 1990, 1782, 1662, 540)],
     "3": [(900, 1926, 1574, 2046, 1022), (260, 1934, 1542, 1654, 2046, 988),
@@ -49,11 +49,9 @@ DIALOG = {
     "6": [(504, 2046, 1638, 1638, 2030, 964), (224, 1022, 2046, 1634, 2022, 996)],
     "7": [(2, 1986, 1014, 62, 6), (2, 1990, 510, 30)],
     "8": [(988, 2046, 1590, 1654, 2046, 460), (392, 1022, 2046, 1590, 2046, 1020)],
+    "9": [(24, 1918, 1662, 1638, 2046, 1020)],
 }
 
-# 打工弹窗的白字与红字分别匹配。
-WORK_BEFORE = DIALOG | {"9": [(24, 1918, 1662, 1638, 2046, 1020)]}
-WORK_AFTER = WORK_BEFORE | {"1": DIALOG["1"] + [(12, 1022, 2046)]}
 
 def commissions_left(frame):
     text = recognize(columns(frame, 619, 348, 27, 14), COMMISSION)
@@ -88,20 +86,11 @@ def food_balance(frame):
     return None
 
 
-def work_readings(frame):
-    before = _amount(columns(frame, 121, 72, 24, 11), WORK_BEFORE)
+def projected_food(frame):
     # 红色预计余额后有一段空白和括号提示。
     line = columns(frame, 145, 72, 37, 11, red=True)
     start = next((i for i, col in enumerate(line) if col), None)
     if start is None or start > 15:
-        return before, None
-    end = next((i for i in range(start, len(line) - 3) if not any(line[i:i + 4])), None)
-    after = _amount(line[start:end], WORK_AFTER) if end else None
-    return before, after
-
-
-def work_projection(frame):
-    before, after = work_readings(frame)
-    if before is None or after is None or before <= after:
         return None
-    return before, after
+    end = next((i for i in range(start, len(line) - 3) if not any(line[i:i + 4])), None)
+    return _amount(line[start:end], WORK_AFTER) if end else None

@@ -1,7 +1,7 @@
 """家园金币、远征和打工。"""
 
 from .expedition import read_expedition
-from .resources import food_balance, work_projection, work_readings
+from .resources import food_balance, projected_food
 from .targets import (
     BACK,
     EXPEDITION_CLAIM,
@@ -9,7 +9,7 @@ from .targets import (
     HOME_GOLD_POINT,
     WORK_DISPATCH_CONFIRM,
 )
-from .vision import WORK_DISPATCH_CANCEL, yellow
+from .vision import WORK_DISPATCH_CANCEL, full_gold_icon, yellow
 
 
 class HomeTasks:
@@ -54,15 +54,22 @@ class HomeTasks:
         raise RuntimeError("远征返回操作后仍停在远征列表。")
 
     def home_gold(self):
-        gold = self.guard("home", "gold")
+        home = self.guard("home")
+
+        def gold(image):
+            return home(image) and (self.v.has(image, "gold") or full_gold_icon(image, HOME_GOLD_POINT))
+
         absent = self.guard("home", "gold_absent")
-        index, _ = self.wait("家园金币图标状态", gold, absent)
+        # 仅在家园页面持续可见时允许跳过未知图标，避免把加载画面当成无金币。
+        index, _ = self.wait("家园金币图标状态", gold, absent, home, stable_for=0.65)
         if index == 0:
             self.tap("家园金币", HOME_GOLD_POINT, gold, hold=0.12)
             self.wait("金币图标消失", absent)
             self.wait("金币领取提示消失", self.guard("home", "home_notice_clear"))
-        else:
+        elif index == 1:
             self.report_result("home_gold", "已跳过", "当前没有可领金币。")
+        else:
+            self.report_result("home_gold", "已跳过", "未识别到金币图标状态，未点击。")
 
     def expedition_rewards(self):
         for _ in range(12):
@@ -176,23 +183,21 @@ class HomeTasks:
             if state == 0:
                 self.cancel_unavailable_work()
                 return
-            projection = work_projection(dialog)
-            if projection is not None and balance == projection[0]:
+            after = projected_food(dialog)
+            if balance is not None and after is not None and after < balance:
                 break
-            initial, expected = projection or work_readings(dialog)
-            values = (("顶部余额", balance), ("弹窗原余额", initial), ("预计余额", expected))
+            values = (("顶部余额", balance), ("预计余额", after))
             detail = "，".join(f"{key} {value if value is not None else '未识别'}" for key, value in values)
             if attempt < 2:
                 self.log(f"重新读取饭团 {attempt + 1}/2 · {detail}", flush=True)
         else:
             raise RuntimeError(f"饭团核对失败，{detail}，未确认打工派遣。")
-        before, after = projection
         if self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL,
-                                 verify=lambda image: work_projection(image) == projection):
+                                 verify=lambda image: projected_food(image) == after):
             self.wait("饭团余额更新", lambda image: self.v.page(image, "work")
                       and food_balance(image) == after, stable_for=0.45)
             self.wait("打工派遣提示消失", self.guard("work", "work_notice_clear"))
-            self.report_result("work_dispatch", "已完成", f"饭团 {before} → {after}，消耗 {before - after}。")
+            self.report_result("work_dispatch", "已完成", f"饭团 {balance} → {after}，消耗 {balance - after}。")
         else:
             self.report_result("work_dispatch", "已跳过", "单步调试中取消了派遣。")
 

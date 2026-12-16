@@ -194,6 +194,32 @@ def login_preview(image):
     return bytes(preview)
 
 
+# 满仓金币的白色轮廓，每行 25 列，最低位在左侧。
+FULL_GOLD_MASK = (
+    0x0, 0xfc00, 0x19f80, 0x301c0, 0x63060, 0xc3e20, 0x181f20,
+    0x100f30, 0x1107b0, 0x188390, 0x184190, 0x83098, 0x99818, 0xdcc08,
+    0xce618, 0x4f318, 0x47830, 0x60060, 0x3c0c0, 0x1ff80, 0x3f00,
+)
+
+
+def full_gold_icon(image, point):
+    """同时核对红底和白色金币轮廓，避免误点其他红色提示。"""
+    x, y = point
+    red_pixels = overlap = union = 0
+    for row, expected in enumerate(FULL_GOLD_MASK, y - 10):
+        start = (row * WIDTH + x - 12) * 3
+        actual = 0
+        for col in range(25):
+            offset = start + col * 3
+            blue, green, red = image[offset:offset + 3]
+            red_pixels += red > 150 and red - max(blue, green) > 80
+            if min(blue, green, red) > 150:
+                actual |= 1 << col
+        overlap += (actual & expected).bit_count()
+        union += (actual | expected).bit_count()
+    return red_pixels >= 200 and overlap >= 0.55 * union
+
+
 def yellow(bgr, point):
     x, y = point
     votes = 0

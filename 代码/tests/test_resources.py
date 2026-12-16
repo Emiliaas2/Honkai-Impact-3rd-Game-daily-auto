@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
-from bh3.automation.resources import commissions_left, food_balance, work_projection
+from bh3.automation.resources import commissions_left, food_balance, projected_food
 from bh3.windows.win32 import HEIGHT, WIDTH, WindowNotReady
 
 
@@ -45,9 +45,9 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(food_balance(self.frame), 448)
         draw(self.frame, 123, 72, [256, 496, 446, 414, 2046, 2046, 256, 384, 504, 286, 1022, 2046,
                                   924, 0, 988, 2046, 1590, 1654, 2046, 460], 11)
-        self.assertIsNone(work_projection(self.frame))
+        self.assertIsNone(projected_food(self.frame))
         draw(self.frame, 157, 72, [1822, 1926, 1766, 1662, 1564, 0, 900, 1926, 1574, 2046, 1022], 11, red=True)
-        self.assertEqual(work_projection(self.frame), (448, 23))
+        self.assertEqual(projected_food(self.frame), 23)
 
     def test_391_to_51_with_shift_and_connected_digits(self):
         for dx in (-1, 0, 1):
@@ -59,20 +59,64 @@ class ResourceTests(unittest.TestCase):
             draw(image, 123 + dx, 72, [910, 1798, 1590, 2046, 1020, 0, 24, 1918, 1662, 1638,
                                         2046, 1020, 0, 12, 12, 2046, 2046], 11)
             draw(image, 155 + dx, 72, [830, 1982, 1558, 1590, 2038, 480, 0, 12, 1022, 2046], 11, red=True)
-            self.assertEqual(work_projection(image), (391, 51))
+            self.assertEqual(projected_food(image), 51)
+
+    def test_work_491_to_1_without_dialog_starting_balance(self):
+        draw(self.frame, 301, 9, [384, 960, 892, 799, 4047, 4095, 1910, 0, 0, 1660, 3711, 3703,
+                                  3171, 4078, 2046, 624, 8, 12, 398, 4095, 4094, 16, 0, 0, 0, 0,
+                                  3072, 1920, 124, 28], 12, italic=True)
+        self.assertEqual(food_balance(self.frame), 491)
+        dialog = bytearray(len(self.frame))
+        draw(dialog, 155, 72, [12, 1022, 2046], 11, red=True)
+        d = self.daily
+        d.wait = Mock(return_value=(1, dialog))
+        d.confirm_resource = Mock(return_value=True)
+        d.work_dialog(self.frame)
+        verify = d.confirm_resource.call_args.kwargs["verify"]
+        self.assertTrue(verify(dialog))
+        self.assertFalse(verify(self.frame))
+        updated = d.wait.call_args_list[-2].args[1]
+        self.assertFalse(updated(self.frame))
+        self.assertFalse(updated(dialog))
+        result = bytearray(len(self.frame))
+        draw(result, 301, 9, [12, 12, 3534, 4095, 1790, 0, 0, 0, 0, 3072, 1920, 124, 28],
+             12, italic=True)
+        self.assertTrue(updated(result))
+        self.assertIn("491 → 1", d.trace.record.call_args.kwargs["原因"])
+
+    def test_unknown_home_icon_skips_only_on_home(self):
+        d = self.daily
+        d.v.has.return_value = False
+        d.v.page.side_effect = lambda frame, page: page == "home" and frame is self.frame
+
+        def wait(label, *conditions, **kwargs):
+            self.assertGreater(kwargs["stable_for"], 0)
+            self.assertFalse(any(check(None) for check in conditions))
+            return next(i for i, check in enumerate(conditions) if check(self.frame)), self.frame
+
+        d.wait = wait
+        d.home_gold()
+        self.assertEqual(d.trace.record.call_args.kwargs["结果"], "已跳过")
+        self.assertIn("未识别", d.trace.record.call_args.kwargs["原因"])
+        for y in range(62, 89):
+            offset = (y * WIDTH + 178) * 3
+            self.frame[offset:offset + 75] = bytes((35, 48, 176)) * 25
+        d.home_gold()
+        self.assertEqual(d.trace.record.call_args.kwargs["结果"], "已跳过")
+        d.tap.assert_not_called()
 
     @patch("bh3.automation.home.food_balance", return_value=391)
-    @patch("bh3.automation.home.work_projection")
+    @patch("bh3.automation.home.projected_food")
     def test_retry_only_reads_dialog(self, projection, balance):
         d = self.daily
         d.wait = Mock(return_value=(1, self.frame))
         d.confirm_resource = Mock(return_value=False)
         projection.return_value = None
-        with self.assertRaisesRegex(RuntimeError, "顶部余额 391，弹窗原余额 未识别，预计余额 未识别"):
+        with self.assertRaisesRegex(RuntimeError, "顶部余额 391，预计余额 未识别"):
             d.work_dialog(self.frame)
         self.assertEqual(d.wait.call_count, 3)
         d.confirm_resource.assert_not_called()
-        projection.side_effect = [None, (390, 51), (391, 51)]
+        projection.side_effect = [None, 391, 51]
         d.work_dialog(self.frame)
         d.confirm_resource.assert_called_once()
         d.tap.assert_not_called()
@@ -125,7 +169,7 @@ class ResourceTests(unittest.TestCase):
         d.confirm_commission.assert_called_once()
 
     @patch("bh3.automation.home.food_balance", side_effect=lambda value: value)
-    @patch("bh3.automation.home.work_projection", return_value=(85, 0))
+    @patch("bh3.automation.home.projected_food", return_value=0)
     def test_work_checks_projection_and_balance(self, projection, balance):
         d = self.daily
         d.confirm_resource = Mock(return_value=True)
@@ -133,7 +177,7 @@ class ResourceTests(unittest.TestCase):
         d.work_dialog(0)
         d.confirm_resource.assert_not_called()
         d.wait.return_value = (1, None)
-        for invalid in (84, None):
+        for invalid in (0, None):
             with self.assertRaisesRegex(RuntimeError, "未确认"):
                 d.work_dialog(invalid)
         d.confirm_resource.assert_not_called()

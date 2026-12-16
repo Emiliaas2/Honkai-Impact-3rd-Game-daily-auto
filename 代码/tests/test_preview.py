@@ -9,6 +9,7 @@ from bh3.automation.interaction import Interaction
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import check_samples
 from bh3.automation.steps import STEP_BY_KEY
+from bh3.automation.vision import FULL_GOLD_MASK
 from bh3.automation.vision import BENEFIT_CLAIMS, SIGN_REWARD_CONFIRM, SIGN_TITLE_SEARCH_RADIUS, Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import WIDTH, Images
@@ -55,6 +56,16 @@ class PreviewTests(unittest.TestCase):
             with self.subTest(number=number, keys=keys):
                 action = preview_action(self.vision, self.vision.read(number), keys)
                 self.assertEqual(action.point, point, action.label)
+
+    def test_full_gold_needs_red_background_and_coin_outline(self):
+        image = bytearray(self.vision.read(31))
+        keys = {"home_gold", "expedition_rewards"}
+        for color, point in ((bytes((80, 60, 30)), (430, 354)), (bytes((35, 48, 176)), (190, 75))):
+            for y, mask in enumerate(FULL_GOLD_MASK, 65):
+                for col in range(25):
+                    offset = (y * WIDTH + 178 + col) * 3
+                    image[offset:offset + 3] = bytes((220, 220, 220)) if mask & (1 << col) else color
+            self.assertEqual(preview_action(self.vision, image, keys).point, point)
 
     def test_sign_with_two_digit_day_count(self):
         original = self.vision.read(2)
