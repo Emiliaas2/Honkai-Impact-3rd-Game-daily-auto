@@ -19,6 +19,8 @@ class Interaction:
         self.output = output
         self.args = args
         self.selected = selected_steps(args)
+        self.results = {}
+        self.sign_already_claimed = False
         self.trace = trace
         self.single_step = getattr(args, "debug", False)
         self.last = None
@@ -257,6 +259,7 @@ class Interaction:
 
     def report_result(self, key, result, reason=""):
         label = STEP_BY_KEY[key].label
+        self.results[key] = result
         if self.trace:
             self.trace.record("任务结果", label, 任务键=key, 结果=result, 原因=reason)
         if key == self.current_step:

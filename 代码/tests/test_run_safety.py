@@ -10,7 +10,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 import main
+from bh3.automation.daily import Daily
 from bh3.automation.interaction import Interaction
+from bh3.automation.steps import STEP_BY_KEY
 from bh3.storage.debug_trace import DebugTrace, create_record_directory
 from bh3.storage.run_history import SOURCE, latest_progress, select_run
 from bh3.windows.game_lock import GameBusy, exclusive_game
@@ -43,6 +45,63 @@ class SafetyTests(unittest.TestCase):
         trace.record("本轮计划", "", 模式="debug", 任务=["commissions"], 委托上限=2)
         trace.record("中止", "")
         return trace.directory
+
+    def test_close_only_after_full_automatic_run(self):
+        def completed(**options):
+            args = SimpleNamespace(run=True, debug=False, resume=False, steps=list(STEP_BY_KEY))
+            vars(args).update(options)
+            daily = Daily(Mock(), Mock(), self.root, args)
+            daily.check_stop = Mock()
+            daily.log = Mock()
+            daily.stage = "返回舰桥"
+            daily.results = dict.fromkeys(STEP_BY_KEY, "已完成")
+            return daily
+
+        for already, month in ((False, "已完成"), (False, "已跳过"), (True, "已跳过")):
+            daily = completed()
+            daily.results["month"] = month
+            if already:
+                daily.wait = Mock(return_value=(1, None))
+                daily.claim_sign()
+            daily.close_after_full_run()
+            daily.window.close_game.assert_called_once_with()
+
+        for options in (dict(resume=True), dict(run=False, debug=True), dict(run=False),
+                        dict(steps=["sign"]), dict(steps=list(STEP_BY_KEY)[:-1])):
+            daily = completed(**options)
+            daily.close_after_full_run()
+            daily.window.close_game.assert_not_called()
+        for key, result in (("sign", "已跳过"), ("month", "待核对"), ("work_dispatch", "中止"),
+                            ("commissions", "部分完成"), ("home_gold", "已跳过"), ("daily_rewards", None)):
+            daily = completed()
+            daily.results[key] = result
+            daily.close_after_full_run()
+            daily.window.close_game.assert_not_called()
+        daily = completed()
+        daily.v.page.return_value = False
+        daily.close_after_full_run()
+        daily.window.close_game.assert_not_called()
+        daily.v.page.return_value = True
+        daily.check_stop.side_effect = RuntimeError("已停止")
+        daily.close_after_full_run()
+        daily.window.close_game.assert_not_called()
+
+    @patch("bh3.windows.win32.post_message", return_value=True)
+    @patch("bh3.windows.win32.running_games")
+    def test_close_targets_bound_game_only(self, games, post):
+        game = GameWindow.__new__(GameWindow)
+        game.handle, game.pid = 123, 456
+        games.return_value = [Mock(pid=789)]
+        with self.assertRaises(RuntimeError):
+            game.close_game()
+        games.return_value = [Mock(pid=456)]
+        with patch("bh3.windows.win32.window_pid", return_value=789):
+            with self.assertRaises(RuntimeError):
+                game.close_game()
+        post.assert_not_called()
+        with patch.object(game, "checked_bounds"), patch("bh3.windows.win32.window_pid", return_value=0):
+            self.assertTrue(game.close_game())
+        post.assert_called_once_with(123, 0x0010, 0, 0)
 
     def test_history_toggle_and_new_saved_plan(self):
         old = self.saved_run()

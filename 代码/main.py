@@ -227,6 +227,8 @@ def interact(args, vision):
                 instance.run()
                 if trace:
                     trace.record("完成", instance.stage)
+                if args.run:
+                    instance.close_after_full_run()
         else:
             image = instance.read()
             action = preview_action(vision, image, selected_steps(args))

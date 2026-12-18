@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from bh3.automation.daily import Daily
 from bh3.automation.expedition import Reading, read_expedition
 from bh3.automation.targets import F8, F9, LOGIN_TIMEOUT
-from bh3.automation.vision import Vision
+from bh3.automation.vision import Vision, WEEKLY_TITLE
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
 from bh3.windows.win32 import Images
@@ -142,6 +142,39 @@ class DailyTests(unittest.TestCase):
         daily.login_sign()
         daily.tap.assert_called_once()
         daily.login_month.assert_called_once_with()
+
+    def test_weekly_settlement_in_login_flow(self):
+        bridge, event = self.vision.read(7), self.vision.read(6)
+        weekly = bytearray(len(bridge))
+        for row, mask in enumerate(WEEKLY_TITLE):
+            for x in range(80):
+                if mask & (1 << x):
+                    offset = ((62 + 2 * row) * 680 + 262 + 2 * x) * 3
+                    weekly[offset:offset + 3] = bytes((255, 255, 255))
+        self.assertFalse(self.vision.page(weekly, "weekly_settlement"))
+        for y in range(302, 313):
+            offset = (y * 680 + 70) * 3
+            weekly[offset:offset + 150] = bytes((0, 180, 240)) * 50
+        self.assertTrue(self.vision.page(weekly, "weekly_settlement"))
+        for frames, points in (
+            ([weekly, event, bridge], [(235, 25), (658, 20)]),
+            ([weekly, bridge], [(235, 25)]),
+            ([event, bridge], [(658, 20)]),
+            ([bridge], []),
+        ):
+            daily = self.daily("month", "early_tasks")
+            daily.last = frames[0]
+            self.assertTrue(daily.month_received(daily.last))
+
+            def wait(label, *checks, **kwargs):
+                daily.last = frames.pop(0)
+                return next(i for i, check in enumerate(checks) if check(daily.last)), daily.last
+
+            daily.wait = wait
+            daily.tap.side_effect = lambda label, point, condition, **kwargs: self.assertTrue(condition(daily.last))
+            self.assertTrue(daily.start())
+            self.assertEqual([call.args[1] for call in daily.tap.call_args_list], points)
+            self.assertFalse(frames)
 
     def test_commission_results(self):
         ready = self.vision.read(15)

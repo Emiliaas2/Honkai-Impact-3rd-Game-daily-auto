@@ -17,6 +17,7 @@ from .vision import (
     LOGIN_EVENT_CLOSE,
     MONTH_REWARD_CONFIRM,
     SIGN_REWARD_CONFIRM,
+    WEEKLY_SETTLEMENT_CLOSE,
     WORK_DISPATCH_CANCEL,
     yellow,
 )
@@ -24,7 +25,7 @@ from .vision import (
 
 class LoginTasks:
     def start(self):
-        ready_pages = ("bridge", "sign", "month", "sign_reward", "month_reward", "login_event",
+        ready_pages = ("bridge", "sign", "month", "sign_reward", "month_reward", "login_overlay",
                        "recommend_no_material")
         pages = (*ready_pages, "login")
         entry = [self.guard(page) for page in pages]
@@ -104,13 +105,13 @@ class LoginTasks:
         if page in BENEFIT_TABS:
             self.login_benefits(page)
         else:
-            reason = ("当前已在登录活动弹窗，本轮没有待处理的福利页。" if page == "login_event"
+            reason = ("当前已在登录弹窗，本轮没有待处理的福利页。" if page == "login_overlay"
                       else "当前已在舰桥，本轮没有经过登录弹出的福利页。")
             for key in BENEFIT_TABS:
                 if key in self.selected:
                     self.report_result(key, "已跳过", reason)
-            if page == "login_event":
-                self.close_login_event()
+            if page == "login_overlay":
+                self.close_login_popups()
         return True
 
     def login_sign(self, *, pending_reward=False):
@@ -122,8 +123,8 @@ class LoginTasks:
             manual = "sign" not in self.selected
             if manual and not month_tab(self.last):
                 self.log("游戏已打开，请完成当前提示。未勾选签到，请手动处理签到页，随后自动继续。", flush=True)
-            state, _ = self.wait("签到后的月卡、活动弹窗或舰桥", self.guard("month"), month_tab,
-                                 self.guard("login_event"), self.guard("bridge"), self.guard("month_reward"),
+            state, _ = self.wait("签到后的月卡、登录弹窗或舰桥", self.guard("month"), month_tab,
+                                 self.guard("login_overlay"), self.guard("bridge"), self.guard("month_reward"),
                                  timeout=LOGIN_TIMEOUT if manual else BENEFIT_TIMEOUT)
             if state == 4:
                 return self.login_month(pending_reward=True)
@@ -131,11 +132,11 @@ class LoginTasks:
                 self.tap("切换到月卡福利", MONTH_LOGIN_TAB, month_tab)
             if state < 2:
                 return self.login_month()
-            reason = ("签到后直接出现活动弹窗，本轮没有月卡领取页。" if state == 2
+            reason = ("签到后直接出现登录弹窗，本轮没有月卡领取页。" if state == 2
                       else "签到后已进入舰桥，当前没有月卡福利页。")
             self.report_result("month", "已跳过", reason)
             if state == 2:
-                self.close_login_event()
+                self.close_login_popups()
             return True
         return self.finish_login_benefits("sign")
 
@@ -146,8 +147,8 @@ class LoginTasks:
 
     def finish_login_benefits(self, page):
         if not self.selected - BENEFIT_TABS.keys():
-            if self.v.page(self.last, "login_event"):
-                self.close_login_event()
+            if self.v.page(self.last, "login_overlay"):
+                self.close_login_popups()
             self.log("本轮登录福利流程结束。", flush=True)
             return False
         self.wait_for_login_bridge(page)
@@ -155,25 +156,33 @@ class LoginTasks:
 
     def wait_for_login_bridge(self, page):
         bridge = self.guard("bridge")
-        event = self.guard("login_event")
+        popup = self.guard("login_overlay")
 
         def back(image):
             return yellow(image, BACK) and any(self.v.page(image, key) for key in BENEFIT_TABS)
 
         manual = page not in self.selected or (page == "sign" and "month" not in self.selected)
-        if manual and not (bridge(self.last) or event(self.last) or back(self.last)):
+        if manual and not (bridge(self.last) or popup(self.last) or back(self.last)):
             self.log("游戏已打开，请完成当前提示。若停在未勾选的福利页，请手动处理，随后自动继续。", flush=True)
-        state, _ = self.wait("登录福利后的舰桥、活动弹窗或福利页", bridge, event, back,
+        state, _ = self.wait("登录福利后的舰桥、登录弹窗或福利页", bridge, popup, back,
                              timeout=LOGIN_TIMEOUT if manual else 20)
         if state == 2:
             self.tap("关闭登录福利页", BACK, back)
-            state, _ = self.wait("关闭福利后的舰桥或活动弹窗", bridge, event, timeout=20)
+            state, _ = self.wait("关闭福利后的舰桥或登录弹窗", bridge, popup, timeout=20)
         if state == 1:
-            self.close_login_event()
+            self.close_login_popups()
 
-    def close_login_event(self):
+    def close_login_popups(self):
         bridge = self.guard("bridge")
-        self.tap("关闭登录活动弹窗", LOGIN_EVENT_CLOSE, self.guard("login_event"), already_there=bridge)
+        event = self.guard("login_event")
+        weekly = self.guard("weekly_settlement")
+        if weekly(self.last):
+            self.tap("关闭超弦空间结算", WEEKLY_SETTLEMENT_CLOSE, weekly,
+                     already_there=lambda image: event(image) or bridge(image))
+            state, _ = self.wait("周结算后的活动弹窗或舰桥", event, bridge, timeout=20, stable_for=0.65)
+            if state == 1:
+                return
+        self.tap("关闭登录活动弹窗", LOGIN_EVENT_CLOSE, event, already_there=bridge)
         self.wait("活动弹窗关闭后的舰桥", bridge, timeout=20)
 
     def confirm_sign_reward(self):
@@ -185,8 +194,8 @@ class LoginTasks:
         for key, tab in BENEFIT_TABS.items():
             if key not in self.selected:
                 continue
-            if key == "month" and self.v.page(self.last, "login_event"):
-                self.report_result("month", "已跳过", "签到后直接出现活动弹窗，本轮没有月卡领取页。")
+            if key == "month" and self.v.page(self.last, "login_overlay"):
+                self.report_result("month", "已跳过", "签到后直接出现登录弹窗，本轮没有月卡领取页。")
                 break
             if page != key:
                 self.tap("切换到" + STEP_BY_KEY[key].label, tab, self.guard(page))
@@ -205,6 +214,7 @@ class LoginTasks:
 
         state, _ = self.wait(label + "状态", claim, done, timeout=BENEFIT_TIMEOUT)
         if state:
+            self.sign_already_claimed = True
             self.report_result("sign", "已跳过", "当前没有可领的签到奖励。")
             return
 
@@ -215,7 +225,7 @@ class LoginTasks:
 
         completed = (done,)
         if login_popup:
-            completed += (self.guard("month"), self.guard("login_event"), self.guard("bridge"))
+            completed += (self.guard("month"), self.guard("login_overlay"), self.guard("bridge"))
         state, _ = self.wait(label + "结果", self.guard("sign_reward"), reward, *completed,
                              timeout=BENEFIT_TIMEOUT)
         if state == 0:
@@ -248,7 +258,7 @@ class LoginTasks:
 
     def month_received(self, frame):
         return (self.v.benefit_state(frame, "month") == "done"
-                or self.v.page(frame, "login_event") or self.v.page(frame, "bridge"))
+                or self.v.page(frame, "login_overlay") or self.v.page(frame, "bridge"))
 
     def confirm_month_reward(self):
         self.tap("月卡奖励确定", MONTH_REWARD_CONFIRM, self.guard("month_reward"))

@@ -7,9 +7,11 @@ import time
 import zlib
 
 from .win_access import check_input_access
+from .find_game import running_games
 
 
 WIDTH, HEIGHT = 680, 382
+WM_CLOSE = 0x0010
 P = c.c_void_p
 I = c.c_int
 U = c.c_uint
@@ -74,6 +76,7 @@ lock = bind(gdip, "GdipBitmapLockBits", I, P, c.POINTER(Rect), U, I, c.POINTER(B
 unlock = bind(gdip, "GdipBitmapUnlockBits", I, P, c.POINTER(BitmapData))
 
 foreground = bind(user, "GetForegroundWindow", P)
+post_message = bind(user, "PostMessageW", w.BOOL, w.HWND, U, w.WPARAM, w.LPARAM)
 window_text = bind(user, "GetWindowTextW", I, P, w.LPWSTR, I)
 enum_callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 enum_windows = bind(user, "EnumWindows", w.BOOL, enum_callback, w.LPARAM)
@@ -434,6 +437,19 @@ class GameWindow:
         if not getattr(self, "_access_checked", False):
             check_input_access(self.pid)
             self._access_checked = True
+
+    def close_game(self):
+        """仅请求本轮绑定的 BH3.exe 窗口正常退出，不强制终止进程。"""
+        if not any(game.pid == self.pid for game in running_games()):
+            raise RuntimeError("未找到本轮绑定的 BH3.exe 进程。")
+        self.checked_bounds()
+        if not post_message(self.handle, WM_CLOSE, 0, 0):
+            raise c.WinError(c.get_last_error())
+        for _ in range(40):
+            if window_pid(self.handle) != self.pid:
+                return True
+            time.sleep(0.2)
+        return window_pid(self.handle) != self.pid
 
     def click(self, point, *, hold=0, check_stop):
         bounds, target = self.move_pointer(point)

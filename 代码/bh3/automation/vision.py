@@ -11,6 +11,7 @@ SIGN_REWARD_CONFIRM = (340, 282)
 MONTH_REWARD_CONFIRM = (340, 289)
 REWARD_CONFIRM = (340, 290)
 LOGIN_EVENT_CLOSE = (658, 20)
+WEEKLY_SETTLEMENT_CLOSE = (235, 25)  # 顶部空白处，避开左侧 BP 和右侧资源栏。
 WORK_DISPATCH_CANCEL = (242, 329)
 TASKS_CATEGORY_POINT = (74, 72)
 TASKS_TAB_POINT = (74, 115)
@@ -194,6 +195,39 @@ def login_preview(image):
     return bytes(preview)
 
 
+# 「超弦空间结算」白色标题，每隔两像素采样，避开会变化的段位、排名和奖励。
+WEEKLY_TITLE = (
+    0x30818400100c01800020, 0xffc1863fd9ffe18f3f70, 0x6927f33000ffe7fc3278,
+    0x7fc0cd93ec8120471f30, 0x6063f7922c39c3278d7c, 0x2063fb1b24e071b19f30,
+    0x3fe0019bf47ff0fb9f94, 0x3fe1fbc9163fe06388b4, 0x08c10809f60301b20f9e,
+    0x7ff98f0df203019b000e, 0x0c61fdef823ff9fdcfff, 0x0c30840783000100cff1,
+)
+
+
+def weekly_settlement(image):
+    # 先检查左下角黄色「结算奖励」，排除普通舰桥和活动弹窗。
+    gold = 0
+    for y in range(300, 315, 2):
+        for x in range(70, 124, 2):
+            i = (y * WIDTH + x) * 3
+            b, g, r = image[i:i + 3]
+            gold += r > 160 and g > 105 and b < 80
+    if gold < 24:
+        return False
+    for dx in (0, -1, 1):
+        for dy in (0, -1, 1):
+            overlap = union = 0
+            for row, expected in enumerate(WEEKLY_TITLE):
+                start = ((62 + dy + row * 2) * WIDTH + 262 + dx) * 3
+                actual = sum(1 << col for col in range(80)
+                             if min(image[start + col * 6:start + col * 6 + 3]) >= 155)
+                overlap += (actual & expected).bit_count()
+                union += (actual | expected).bit_count()
+            if overlap >= 0.65 * union:
+                return True
+    return False
+
+
 # 满仓金币的白色轮廓，每行 25 列，最低位在左侧。
 FULL_GOLD_MASK = (
     0x0, 0xfc00, 0x19f80, 0x301c0, 0x63060, 0xc3e20, 0x181f20,
@@ -343,7 +377,11 @@ class Vision:
     def page(self, image, name):
         match = lambda key: self.has(image, key)
         if name == "bridge":
-            return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_event")
+            return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_overlay")
+        if name == "login_overlay":
+            return self.page(image, "login_event") or weekly_settlement(image)
+        if name == "weekly_settlement":
+            return weekly_settlement(image)
         if name == "login_event":
             return match("login_event") and match("login_event_close_icon")
         if name == "hall":

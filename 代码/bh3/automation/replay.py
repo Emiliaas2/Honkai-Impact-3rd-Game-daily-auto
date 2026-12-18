@@ -103,7 +103,7 @@ class ReplayDaily(Daily):
             raise ReplayGap("这一段缺少可用截图。")
         return self.last
 
-    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False):
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, probe=False):
         del timeout, stable_for, during_login
         self.stage = label
         print(f"等待 · {label}", flush=True)
@@ -127,7 +127,7 @@ class ReplayDaily(Daily):
                     print(f"回放图：{path}", flush=True)
                     return branch, image
         check_cancel(self.args)
-        if self.chunk.click is None and has_terminal_frame and self.terminal.get("事件") == "中止":
+        if not probe and self.chunk.click is None and has_terminal_frame and self.terminal.get("事件") == "中止":
             reason = self.terminal.get("原因")
             if isinstance(reason, str) and "超时" in reason:
                 raise RuntimeError(f"等待{label}超时。最后的有效截图未通过当前判定。")
@@ -149,7 +149,8 @@ class ReplayDaily(Daily):
         click = self.chunk.click
         if already_there is not None and (click is None or click.get("步骤") != label):
             try:
-                self.wait(label, already_there)
+                # 探测是否已到下一页，不能让旧超时记录阻止本次点击条件的检查。
+                self.wait(label, already_there, probe=True)
             except ReplayGap:
                 pass
             else:
