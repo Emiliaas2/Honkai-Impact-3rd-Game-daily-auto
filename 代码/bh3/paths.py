@@ -14,4 +14,4 @@ RESOURCE_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR)) if FROZEN else CODE_DIR.p
 DATA_DIR = Path(os.environ.get("LOCALAPPDATA", APP_DIR)) / "BH3Daily" if FROZEN else CODE_DIR
 DEFAULT_OUTPUT = DATA_DIR / "运行记录"
 DEFAULT_GAME_SETTINGS = DATA_DIR / "游戏设置.json"
-DEFAULT_FRAMES = RESOURCE_DIR / "标记图片"
+DEFAULT_FRAMES = RESOURCE_DIR / "标记图片" / "日常" if FROZEN else RESOURCE_DIR / "标记图片"

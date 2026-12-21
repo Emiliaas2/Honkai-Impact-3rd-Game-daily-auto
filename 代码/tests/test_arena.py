@@ -157,20 +157,18 @@ class ArenaTests(unittest.TestCase):
     def test_other_pages_do_not_match(self):
         with Images():
             vision = Vision(DEFAULT_FRAMES)
-            for n in vision.files:
+            for n in vision.files.keys() - set(range(58, 65)):
                 image = vision.read(n)
                 self.assertFalse(arena_page(image) or arena_result(image) or arena_unlock(image), n)
-                if n in (46, 58, 68):
+                if n in (65, 66, 67):
                     self.assertIsNone(arena_card(image))
 
-    def test_local_marked_frames(self):
-        # 完整截图只保存在提供样本的工作区。
-        files = sorted((DEFAULT_FRAMES / "记忆战场").glob("PixPin_2026-12-20_22-*.png"))
-        if len(files) != 7:
-            self.skipTest("未提供本机的七张战场标注原图")
+    def test_marked_frames(self):
         with Images(), patch.object(Daily, "arena_open", return_value=True):
             vision = Vision(DEFAULT_FRAMES)
-            frames = [Images.from_file(path, None) for path in files]
+            for n, target in ((56, (339, 297)), (57, (550, 297))):
+                self.assertEqual(preview_action(vision, vision.read(n), {"arena_sweep"}).point, target)
+            frames = [vision.read(n) for n in range(58, 65)]
             pages = [read_arena(frames[i]) for i in (0, 2, 4, 5, 6)]
             self.assertEqual([page.left for page in pages], [36, 34, 31, 26, 22])
             self.assertEqual([page.target() for page in pages], [0, 0, 1, 2, None])

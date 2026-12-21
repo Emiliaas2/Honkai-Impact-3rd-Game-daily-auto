@@ -22,8 +22,8 @@ $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
     Where-Object { $_.Name -match '^\d{2} ' } | Sort-Object Name
 $numbers = @($frames | ForEach-Object { [int] $_.Name.Substring(0, 2) })
-if (($numbers -join ',') -ne ((@(1..58) + 68) -join ',')) {
-    throw '缺少 01–58 或 68 号标记图片。'
+if (($numbers -join ',') -ne ((1..84) -join ',')) {
+    throw '01–84 号标记图片缺失或重复。'
 }
 
 $buildRootPath = [IO.Path]::GetFullPath($BuildRoot)
@@ -61,13 +61,13 @@ $bundle = @(
     '--add-data', "${icon}:资源",
     '--add-data', "$(Join-Path $code 'bh3/desktop/qt_theme.qss'):bh3/desktop"
 )
+# 在独立目录使用稳定的数字文件名，避免覆盖安装时旧版同号图片参与识别。
+$frameStage = Join-Path $buildRootPath 'frames'
+New-Item -ItemType Directory -Path $frameStage -Force | Out-Null
 foreach ($frame in $frames) {
-    $bundle += @('--add-data', "$($frame.FullName):标记图片")
-}
-foreach ($number in 59..67) {
-    $samples = @(Get-ChildItem -LiteralPath (Join-Path $project '标记图片/补充样本') -Filter "$number *.png" -File)
-    if ($samples.Count -ne 1) { throw "补充样本 $number 缺失或重复。" }
-    $bundle += @('--add-data', "$($samples[0].FullName):标记图片/补充样本")
+    $target = Join-Path $frameStage ($frame.Name.Substring(0, 2) + '.png')
+    Copy-Item -LiteralPath $frame.FullName -Destination $target
+    $bundle += @('--add-data', "${target}:标记图片/日常")
 }
 $bundle += Join-Path $code 'main.py'
 
@@ -105,7 +105,7 @@ try {
     $env:PYTHONPATH = $priorPythonPath
 }
 
-$packagedFrames = Join-Path $application '_internal/标记图片'
+$packagedFrames = Join-Path $application '_internal/标记图片/日常'
 & $Python -B -X utf8 (Join-Path $code 'main.py') --check-frames --frames $packagedFrames
 if ($LASTEXITCODE -ne 0) { throw "打包版关键帧检查失败，退出码 $LASTEXITCODE。" }
 

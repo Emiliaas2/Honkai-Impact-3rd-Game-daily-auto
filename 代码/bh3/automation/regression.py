@@ -1,38 +1,48 @@
 """补充样本的离线验收。既检查页面状态，也检查当前任务的下一步。"""
 
-from bh3.windows.win32 import Images
-
+from .arena_vision import arena_card, read_arena
 from .expedition import Reading, read_expedition
-from .resources import commissions_left
 from .preview import preview_action
-from .targets import BACK, MAIN
+from .resources import commissions_left, food_balance, projected_food
+from .targets import BACK, HOME_GOLD_POINT, MAIN
+from .vision import exhausted_cards, full_gold_icon
 
 
-def check_samples(vision, directory):
-    samples = {}
-    for number in range(59, 68):
-        paths = list(directory.glob(f"{number} *.png"))
-        if len(paths) != 1:
-            raise RuntimeError(f"补充样本 {number} 应有一张图片，实际找到 {len(paths)} 张。")
-        samples[number] = Images.from_file(paths[0], number)
-
-    before, after = (read_expedition(samples[n]) for n in (63, 64))
+def check_samples(vision):
+    samples = {n: vision.read(n) for n in (4, 7, 19, 31, 39, 42, 51, 69, 73, 80, 81)}
+    before, after = (read_expedition(samples[n]) for n in (39, 42))
     checks = {
-        59: vision.benefit_state(samples[59], "sign") == "done",
-        60: vision.benefit_state(samples[60], "month") == "done",
-        61: commissions_left(vision.read(15)) is None and commissions_left(samples[61]) == 2,
-        62: vision.page(samples[62], "contribution"),
-        63: vision.page(samples[63], "expedition") and before == Reading(240, 480),
-        64: (vision.page(samples[64], "expedition") and after == Reading(208, 480)
+        4: vision.benefit_state(samples[4], "sign") == "done",
+        7: vision.benefit_state(samples[7], "month") == "done",
+        19: commissions_left(vision.read(16)) is None and commissions_left(samples[19]) == 2,
+        31: vision.page(samples[31], "contribution"),
+        39: vision.page(samples[39], "expedition") and before == Reading(240, 480),
+        42: (vision.page(samples[42], "expedition") and after == Reading(208, 480)
              and before is not None and before.spent(after) == 32),
-        65: vision.page(samples[65], "work") and vision.has(samples[65], "work_none"),
-        66: vision.has(samples[66], "daily_done"),
-        67: vision.has(samples[67], "daily_done"),
+        51: vision.page(samples[51], "work") and vision.has(samples[51], "work_none"),
+        80: vision.has(samples[80], "daily_done"),
+        81: vision.has(samples[81], "daily_done"),
     }
     for number, task, expected in (
-        (59, "sign", BACK), (60, "month", BACK), (62, "fleet_contribution", MAIN),
-        (65, "work_dispatch", BACK), (66, "daily_rewards", MAIN), (67, "daily_rewards", MAIN),
+        (4, "sign", BACK), (7, "month", BACK), (31, "fleet_contribution", MAIN),
+        (51, "work_dispatch", BACK), (80, "daily_rewards", MAIN), (81, "daily_rewards", MAIN),
     ):
         action = preview_action(vision, samples[number], {task})
         checks[number] = checks[number] and action.point == expected
+    checks.update({
+        34: full_gold_icon(vision.read(34), HOME_GOLD_POINT),
+        47: food_balance(vision.read(47)) == 417,
+        49: projected_food(vision.read(49)) == 67,
+        53: food_balance(vision.read(53)) == 67,
+        56: arena_card(vision.read(56)) == (339, 297),
+        57: arena_card(vision.read(57)) == (550, 297),
+        69: exhausted_cards(samples[69]) == 0 and vision.reduce_available(samples[69]),
+        73: exhausted_cards(samples[73]) == 3 and not vision.reduce_available(samples[73]),
+    })
+    previous = None
+    for number, left in ((58, 36), (60, 34), (62, 31), (63, 26), (64, 22)):
+        state = read_arena(vision.read(number))
+        checks[number] = (state is not None and state.left == left
+                          and (previous is None or previous.verified(state)))
+        previous = state
     return [number for number, passed in checks.items() if not passed]

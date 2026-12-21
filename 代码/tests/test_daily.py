@@ -20,8 +20,7 @@ class DailyTests(unittest.TestCase):
         images.__enter__()
         cls.addClassCleanup(images.__exit__, None, None, None)
         cls.vision = Vision(DEFAULT_FRAMES)
-        cls.before, cls.after = (Images.from_file(next((DEFAULT_FRAMES / "补充样本").glob(f"{n} *.png")), None)
-                                 for n in (63, 64))
+        cls.before, cls.after = cls.vision.read(39), cls.vision.read(42)
 
     def daily(self, *steps):
         args = SimpleNamespace(steps=steps, commissions=2)
@@ -41,7 +40,7 @@ class DailyTests(unittest.TestCase):
 
     def test_resource_button_guards_in_both_modes(self):
         daily = self.daily("commissions")
-        frame = self.vision.read(16)
+        frame = self.vision.read(17)
         daily.wait = Mock(return_value=(0, frame))
         daily.wait_key = Mock(return_value=F8)
         for single_step in (False, True):
@@ -50,7 +49,7 @@ class DailyTests(unittest.TestCase):
             check = daily.tap.call_args.args[2]
             with patch("bh3.automation.interaction.yellow", return_value=True):
                 self.assertTrue(check(frame))
-                self.assertFalse(check(self.vision.read(7)))
+                self.assertFalse(check(self.vision.read(10)))
             with patch("bh3.automation.interaction.yellow", return_value=False):
                 self.assertFalse(check(frame))
         daily.wait_key.return_value = F9
@@ -63,7 +62,7 @@ class DailyTests(unittest.TestCase):
     def test_disabled_f8_still_accepts_cancel(self, keyboard):
         daily = self.daily("commissions")
         daily.window = Mock()
-        daily.read = Mock(return_value=self.vision.read(16))
+        daily.read = Mock(return_value=self.vision.read(17))
         keyboard.return_value.__enter__.return_value.poll.side_effect = [{F8}, {F9}]
         self.assertEqual(daily.wait_key("委托", lambda _: True, (0, 0), keys=(F8, F9), timeout=1,
                                         can_confirm=lambda _: False), F9)
@@ -79,8 +78,8 @@ class DailyTests(unittest.TestCase):
                 covered[start:start + width * 3] = bytes(width * 3)
             self.assertEqual(read_expedition(covered), Reading(240, 480) if y == 15 else None)
 
-        # 34 号仅保留派遣按钮和页面特征，读数已遮挡。
-        frame = self.vision.read(34)
+        # 38 号仅保留派遣按钮和页面特征，读数已遮挡。
+        frame = self.vision.read(38)
         self.assertIsNone(read_expedition(frame))
         daily = self.daily("expedition_dispatch")
         daily.wait = Mock(return_value=(0, frame))
@@ -120,10 +119,10 @@ class DailyTests(unittest.TestCase):
                 self.assertIn("远征中 0 → " + str(int(increased)), entry["原因"])
 
     def test_unselected_popups_wait_for_manual_input(self):
-        for number in (2, 3, 4, 5):
+        for number in (2, 3, 5, 6):
             with self.subTest(number=number):
                 daily = self.daily("home_gold")
-                frames = iter([self.vision.read(number), self.vision.read(7)])
+                frames = iter([self.vision.read(number), self.vision.read(10)])
 
                 def wait(label, *conditions, timeout, **kwargs):
                     self.assertEqual(timeout, LOGIN_TIMEOUT)
@@ -144,7 +143,7 @@ class DailyTests(unittest.TestCase):
         daily.login_month.assert_called_once_with()
 
     def test_weekly_settlement_in_login_flow(self):
-        bridge, event = self.vision.read(7), self.vision.read(6)
+        bridge, event = self.vision.read(10), self.vision.read(9)
         weekly = bytearray(len(bridge))
         for row, mask in enumerate(WEEKLY_TITLE):
             for x in range(80):
@@ -177,8 +176,8 @@ class DailyTests(unittest.TestCase):
             self.assertFalse(frames)
 
     def test_commission_results(self):
-        ready = self.vision.read(15)
-        missing = self.vision.read(18)
+        ready = self.vision.read(16)
+        missing = self.vision.read(20)
         for frames, confirmations, result in (
             ([missing], [], "待核对"),
             ([ready] * 2, [False], "已跳过"),
@@ -189,7 +188,7 @@ class DailyTests(unittest.TestCase):
                 daily = self.daily("commissions")
                 daily.wait = Mock(side_effect=[(0, frame) for frame in frames])
                 daily.confirm_resource = Mock(side_effect=confirmations)
-                # 15 号图遮挡了剩余次数，独立模拟两次提交前的可用次数。
+                # 16 号图遮挡了剩余次数，独立模拟两次提交前的可用次数。
                 with patch("bh3.automation.fleet.commissions_left", side_effect=[8, 7]):
                     daily.execute_step("commissions", daily.commissions)
                 entry = daily.trace.record.call_args.kwargs
@@ -202,7 +201,7 @@ class DailyTests(unittest.TestCase):
 
     def test_unavailable_commission(self):
         daily = self.daily("commissions")
-        daily.wait = Mock(return_value=(0, self.vision.read(15)))
+        daily.wait = Mock(return_value=(0, self.vision.read(16)))
         with patch("bh3.automation.fleet.yellow", return_value=False):
             daily.execute_step("commissions", daily.commissions)
         daily.tap.assert_not_called()

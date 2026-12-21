@@ -1,8 +1,6 @@
 """在单张图片上验证任务顺序、点击保护及补充样本。"""
 
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from bh3.automation.interaction import Interaction
@@ -25,40 +23,40 @@ class PreviewTests(unittest.TestCase):
 
     def test_selected_route(self):
         for number, keys, point in (
-            (7, {"early_tasks", "fleet_pool"}, (34, 63)),
-            (7, {"fleet_pool", "home_gold"}, (458, 347)),
-            (7, {"home_gold", "material_sweep"}, (573, 347)),
-            (7, {"material_sweep", "daily_rewards"}, (626, 179)),
-            (7, {"sign", "month"}, None),
-            (14, {"fleet_contribution"}, (499, 353)),
-            (14, {"fleet_contribution", "fleet_pool"}, (266, 353)),
-            (15, {"fleet_pool"}, (636, 123)),
-            (15, {"commissions", "fleet_pool"}, None),  # 次数已遮挡
-            (30, {"work_dispatch"}, (514, 354)),
-            (31, {"work_dispatch"}, (514, 354)),
-            (37, {"work_dispatch"}, (514, 354)),
-            (30, {"home_gold", "work_dispatch"}, (190, 75)),
-            (31, {"home_gold", "expedition_rewards"}, (430, 354)),
-            (31, {"home_gold"}, (31, 18)),
-            (38, {"work_rewards"}, (625, 361)),
-            (40, {"work_dispatch"}, None),  # 饭团余额已遮挡
-            (40, {"work_rewards"}, (31, 18)),
-            (42, {"work_dispatch"}, (242, 329)),
-            (42, {"work_rewards"}, None),
-            (47, {"material_sweep"}, (612, 351)),  # 体力栏遮挡不影响减负
-            (47, {"daily_rewards"}, None),
-            (54, {"early_tasks"}, (122, 18)),
-            (54, {"daily_rewards"}, (646, 339)),
-            (57, {"early_tasks"}, (74, 72)),
+            (10, {"early_tasks", "fleet_pool"}, (34, 63)),
+            (10, {"fleet_pool", "home_gold"}, (458, 347)),
+            (10, {"home_gold", "material_sweep"}, (573, 347)),
+            (10, {"material_sweep", "daily_rewards"}, (626, 179)),
+            (10, {"sign", "month"}, None),
+            (15, {"fleet_contribution"}, (499, 353)),
+            (15, {"fleet_contribution", "fleet_pool"}, (266, 353)),
+            (16, {"fleet_pool"}, (636, 123)),
+            (16, {"commissions", "fleet_pool"}, None),  # 次数已遮挡
+            (33, {"work_dispatch"}, (514, 354)),
+            (35, {"work_dispatch"}, (514, 354)),
+            (43, {"work_dispatch"}, (514, 354)),
+            (33, {"home_gold", "work_dispatch"}, (190, 75)),
+            (35, {"home_gold", "expedition_rewards"}, (430, 354)),
+            (35, {"home_gold"}, (31, 18)),
+            (44, {"work_rewards"}, (625, 361)),
+            (46, {"work_dispatch"}, None),  # 饭团余额已遮挡
+            (46, {"work_rewards"}, (31, 18)),
+            (50, {"work_dispatch"}, (242, 329)),
+            (50, {"work_rewards"}, None),
+            (68, {"material_sweep"}, (612, 351)),  # 体力栏遮挡不影响减负
+            (68, {"daily_rewards"}, None),
+            (77, {"early_tasks"}, (122, 18)),
+            (77, {"daily_rewards"}, (646, 339)),
+            (11, {"early_tasks"}, (74, 72)),
             (3, {"month"}, None),
-            (34, {"expedition_dispatch"}, None),
+            (38, {"expedition_dispatch"}, None),
         ):
             with self.subTest(number=number, keys=keys):
                 action = preview_action(self.vision, self.vision.read(number), keys)
                 self.assertEqual(action.point, point, action.label)
 
     def test_full_gold_needs_red_background_and_coin_outline(self):
-        image = bytearray(self.vision.read(31))
+        image = bytearray(self.vision.read(35))
         keys = {"home_gold", "expedition_rewards"}
         for color, point in ((bytes((80, 60, 30)), (430, 354)), (bytes((35, 48, 176)), (190, 75))):
             for y, mask in enumerate(FULL_GOLD_MASK, 65):
@@ -115,10 +113,10 @@ class PreviewTests(unittest.TestCase):
             start = (row * WIDTH + x - 48) * 3
             image[start:start + 96 * 3] = bytes(96 * 3)
         self.assertFalse(self.vision.page(image, "sign_reward"))
-        self.assertFalse(self.vision.page(self.vision.read(5), "sign_reward"))
+        self.assertFalse(self.vision.page(self.vision.read(6), "sign_reward"))
 
     def test_tasks_confirmation_with_occluded_button_center(self):
-        image = bytearray(self.vision.read(53))
+        image = bytearray(self.vision.read(76))
         for row in range(284, 297):
             start = (row * WIDTH + 294) * 3
             image[start:start + 93 * 3] = bytes((52, 222, 255)) * 93
@@ -131,13 +129,14 @@ class PreviewTests(unittest.TestCase):
         with patch.object(Interaction, "tap", side_effect=AssertionError("实机点击")), \
                 patch.object(Interaction, "read", side_effect=AssertionError("实机截图")), \
                 patch.object(Interaction, "wait_key", side_effect=AssertionError("等待按键")):
-            for n in (*range(1, 59), 68):
+            for n in self.vision.files:
                 action = preview_action(self.vision, self.vision.read(n), set(STEP_BY_KEY))
                 self.assertTrue(action.label)
 
     def test_supplemental_samples(self):
-        self.assertEqual(check_samples(self.vision, DEFAULT_FRAMES / "补充样本"), [])
+        self.assertEqual(check_samples(self.vision), [])
 
     def test_missing_supplement_is_an_error(self):
-        with TemporaryDirectory() as folder, self.assertRaisesRegex(RuntimeError, "59"):
-            check_samples(self.vision, Path(folder))
+        with patch.dict(self.vision.files), self.assertRaisesRegex(FileNotFoundError, "04"):
+            del self.vision.files[4]
+            check_samples(self.vision)

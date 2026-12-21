@@ -11,6 +11,8 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from bh3.automation.arena import CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
+from bh3.automation.arena_vision import arena_page, arena_result, arena_unlock
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import check_samples
@@ -21,7 +23,7 @@ from bh3.automation.steps import STEP_BY_KEY, check_cancel, selected_steps
 from bh3.automation.vision import (
     BENEFIT_CLAIMS, DAILY_REWARD_POINTS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME,
     RECOMMEND_MATERIAL_POINT, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, TASKS_CATEGORY_POINT,
-    WORK_DISPATCH_CANCEL, Vision, login_preview,
+    WEEKLY_SETTLEMENT_CLOSE, WORK_DISPATCH_CANCEL, Vision, login_preview,
 )
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
@@ -32,43 +34,92 @@ from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed,
 
 
 # 每张标注图的页面及点击点，用于本地离线验收。
-FIXTURES = dict(enumerate((
-    ("login", "进入游戏", ENTER_GAME), ("sign", "每日签到领取", BENEFIT_CLAIMS["sign"]),
-    ("sign_reward", "签到奖励确定", SIGN_REWARD_CONFIRM),
-    ("month", "月卡领取 ×60", BENEFIT_CLAIMS["month"]), ("month_reward", "月卡奖励确定", MONTH_REWARD_CONFIRM),
-    ("login_event", "关闭登录活动弹窗", LOGIN_EVENT_CLOSE),
-    ("bridge", "任务", BRIDGE["任务"]),
-    ("tasks", "一键领取", (623, 63)), ("tasks", "主菜单", MAIN),
-    ("bridge", "邮件", BRIDGE["邮件"]), ("mail", "一键领取邮件", (606, 345)),
-    ("mail", "主菜单", MAIN), ("bridge", "舰团", BRIDGE["舰团"]),
-    ("hall", "委托回收", (266, 353)), ("recycle", "委托回收 第一格提交", RECYCLE_SUBMIT),
-    ("recycle_confirm", "委托回收 提交委托确认", (429, 298)),
-    ("recycle_reward", "委托回收 放入舰团奖励池", (340, 292)),
-    ("recycle", "委托回收 返回列表再提交", RECYCLE_SUBMIT),
-    ("recycle_confirm", "委托回收 再次提交确认", (429, 298)),
-    ("recycle_reward", "委托回收 放入舰团奖励池参考", (340, 292)), ("recycle", "舰团奖池", (636, 123)),
-    ("pool", "领取舰团奖池", (485, 344)), ("pool_reward", "奖池奖励确定", CONFIRM),
-    ("pool", "返回舰团", BACK), ("hall", "舰团贡献", (499, 353)),
-    ("contribution", "检查可领档位", (39, 286)), ("contribution_reward", "贡献奖励确定", CONFIRM),
-    ("contribution", "主菜单", MAIN), ("bridge", "家园", BRIDGE["家园"]),
-    ("home", "家园金币", HOME_GOLD_POINT), ("home", "远征", (430, 354)),
-    ("expedition", "完成远征", EXPEDITION_CLAIM), ("reward_expedition", "远征奖励确定", CONFIRM),
-    ("expedition", "一键远征", (616, 353)), ("expedition_dispatch", "远征派遣", (446, 336)),
-    ("expedition", "返回家园", BACK), ("home", "打工", (514, 354)),
-    ("work", "领取打工奖励", (625, 361)), ("work_reward", "打工奖励确定", CONFIRM),
-    ("work", "一键打工", (534, 361)), ("work_dispatch", "确认打工", WORK_DISPATCH_CONFIRM),
-    ("work_dispatch_unavailable", "无可派遣打工 取消", WORK_DISPATCH_CANCEL),
-    ("work", "返回家园", BACK), ("home", "返回舰桥", BACK),
-    ("bridge", "出击", BRIDGE["出击"]), ("recommend", "材料远征", RECOMMEND_MATERIAL_POINT),
-    ("materials", "一键减负", (612, 351)), ("reduce_confirm", "确认减负", (340, 281)),
-    ("reward_medium", "减负奖励确定", CONFIRM), ("materials", "主菜单", MAIN),
-    ("bridge", "任务", BRIDGE["任务"]), ("tasks", "一键领取", (623, 63)),
-    ("reward_high", "任务奖励确定", CONFIRM), ("tasks", "每日历练值", DAILY_REWARD_POINTS[0]),
-    ("reward_high", "历练奖励确定", CONFIRM), ("tasks", "主菜单", MAIN),
-    ("tasks_other", "从作战奖励切换到作战任务", TASKS_CATEGORY_POINT),
-    ("recommend_no_material", "推荐页返回舰桥", RECOMMEND_HOME),
-), 1))
-FIXTURES[68] = ("sortie_material_entry", "出击页材料远征", SORTIE_MATERIAL_POINT)
+FIXTURES = {
+    1: ("login", "进入游戏", ENTER_GAME),
+    2: ("sign", "每日签到领取", BENEFIT_CLAIMS["sign"]),
+    3: ("sign_reward", "签到奖励确定", SIGN_REWARD_CONFIRM),
+    4: ("sign", "已签到返回", BACK),
+    5: ("month", "月卡领取 ×60", BENEFIT_CLAIMS["month"]),
+    6: ("month_reward", "月卡奖励确定", MONTH_REWARD_CONFIRM),
+    7: ("month", "月卡已领取返回", BACK),
+    8: ("weekly_settlement", "关闭超弦空间结算", WEEKLY_SETTLEMENT_CLOSE),
+    9: ("login_event", "关闭登录活动弹窗", LOGIN_EVENT_CLOSE),
+    10: ("bridge", "任务", BRIDGE["任务"]),
+    11: ("tasks_other", "从作战奖励切换到作战任务", TASKS_CATEGORY_POINT),
+    12: ("tasks", "一键领取", (623, 63)),
+    13: ("tasks", "主菜单", MAIN),
+    14: ("bridge", "舰团", BRIDGE["舰团"]),
+    15: ("hall", "委托回收", (266, 353)),
+    16: ("recycle", "委托回收 第一格提交", RECYCLE_SUBMIT),
+    17: ("recycle_confirm", "委托回收 提交委托确认", (429, 298)),
+    18: ("recycle_reward", "委托回收 放入舰团奖励池", (340, 292)),
+    19: ("recycle", "委托剩余次数", None),
+    20: ("recycle", "委托回收 返回列表再提交", RECYCLE_SUBMIT),
+    21: ("recycle_confirm", "委托回收 再次提交确认", (429, 298)),
+    22: ("recycle_reward", "委托回收 放入舰团奖励池参考", (340, 292)),
+    23: ("recycle", "舰团奖池", (636, 123)),
+    24: ("pool", "领取舰团奖池", (485, 344)),
+    25: ("pool_reward", "奖池奖励确定", CONFIRM),
+    26: ("pool", "返回舰团", BACK),
+    27: ("hall", "舰团贡献", (499, 353)),
+    28: ("contribution", "检查可领档位", (39, 286)),
+    29: ("contribution_reward", "贡献奖励确定", CONFIRM),
+    30: ("contribution", "主菜单", MAIN),
+    31: ("contribution", "贡献领取完毕", MAIN),
+    32: ("bridge", "家园", BRIDGE["家园"]),
+    33: ("home", "家园金币", HOME_GOLD_POINT),
+    34: ("home", "满仓金币", HOME_GOLD_POINT),
+    35: ("home", "远征", (430, 354)),
+    36: ("expedition", "完成远征", EXPEDITION_CLAIM),
+    37: ("reward_expedition", "远征奖励确定", CONFIRM),
+    38: ("expedition", "一键远征", (616, 353)),
+    39: ("expedition", "远征派遣前", (616, 353)),
+    40: ("expedition_dispatch", "远征派遣", (446, 336)),
+    41: ("expedition", "返回家园", BACK),
+    42: ("expedition", "远征派遣后", BACK),
+    43: ("home", "打工", (514, 354)),
+    44: ("work", "领取打工奖励", (625, 361)),
+    45: ("work_reward", "打工奖励确定", CONFIRM),
+    46: ("work", "一键打工", (534, 361)),
+    47: ("work", "派遣前饭团余额", (534, 361)),
+    48: ("work_dispatch", "确认打工", WORK_DISPATCH_CONFIRM),
+    49: ("work_dispatch", "打工预计余额", WORK_DISPATCH_CONFIRM),
+    50: ("work_dispatch_unavailable", "无可派遣打工 取消", WORK_DISPATCH_CANCEL),
+    51: ("work", "打工取消后返回", BACK),
+    52: ("work", "返回家园", BACK),
+    53: ("work", "派遣后饭团余额", BACK),
+    54: ("home", "返回舰桥", BACK),
+    55: ("bridge", "出击", BRIDGE["出击"]),
+    56: ("recommend", "记忆战场中间入口", (339, 297)),
+    57: ("recommend", "记忆战场右侧入口", (550, 297)),
+    58: (arena_page, "第一位首领", SWEEP),
+    59: (arena_result, "战场结算确定", CONFIRM_RESULT),
+    60: (arena_page, "第一位首领继续减负", SWEEP),
+    61: (arena_unlock, "关闭难度开启提示", DISMISS_UNLOCK),
+    62: (arena_page, "第二位首领", SWEEP),
+    63: (arena_page, "第三位首领", SWEEP),
+    64: (arena_page, "战场减负完成", MAIN),
+    65: ("recommend", "材料远征", RECOMMEND_MATERIAL_POINT),
+    66: ("recommend_no_material", "推荐页返回舰桥", RECOMMEND_HOME),
+    67: ("sortie_material_entry", "出击页材料远征", SORTIE_MATERIAL_POINT),
+    68: ("materials", "一键减负", (612, 351)),
+    69: ("materials", "减负前次数", (612, 351)),
+    70: ("reduce_confirm", "确认减负", (340, 281)),
+    71: ("reward_medium", "减负奖励确定", CONFIRM),
+    72: ("materials", "主菜单", MAIN),
+    73: ("materials", "减负后次数耗尽", MAIN),
+    74: ("bridge", "任务", BRIDGE["任务"]),
+    75: ("tasks", "一键领取", (623, 63)),
+    76: ("reward_high", "任务奖励确定", CONFIRM),
+    77: ("tasks", "每日历练值", DAILY_REWARD_POINTS[0]),
+    78: ("reward_high", "历练奖励确定", CONFIRM),
+    79: ("tasks", "主菜单", MAIN),
+    80: ("tasks", "历练值全部领完", MAIN),
+    81: ("tasks", "历练值已达成", MAIN),
+    82: ("bridge", "邮件", BRIDGE["邮件"]),
+    83: ("mail", "一键领取邮件", (606, 345)),
+    84: ("mail", "主菜单", MAIN),
+}
 
 
 def arguments():
@@ -122,7 +173,7 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–58、68）")
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):
@@ -140,16 +191,17 @@ def offline(args, vision):
     for number in numbers:
         expected, label, point = FIXTURES[number]
         image = vision.read(number)
-        if not vision.page(image, expected):
+        matched = expected(image) if callable(expected) else vision.page(image, expected)
+        if not matched:
             failed.append(number)
-            print(f"{number:02d} 未识别 {expected}")
+            print(f"{number:02d} 未识别 {label}")
         elif args.preview_frames:
             write_preview(args.output / f"{number:02d} {label}.png", image, point)
     if args.check_frames:
-        failed.extend(check_samples(vision, args.frames / "补充样本"))
+        failed.extend(check_samples(vision))
     if failed:
         raise RuntimeError("关键帧识别未通过：" + ", ".join(f"{n:02d}" for n in failed))
-    print(f"已验证 {len(numbers)} 张关键帧" + ("和 9 张补充样本。" if args.check_frames else "。"))
+    print(f"已验证 {len(numbers)} 张关键帧")
     if args.preview_frames:
         print(f"点击预览图：{args.output}")
 

@@ -134,9 +134,9 @@ class Images:
             checked(image_width(source, c.byref(width)))
             checked(image_height(source, c.byref(height)))
             size = width.value, height.value
-            if number == 35 and size == (1924, 1119):
+            if number == 40 and size == (1924, 1119):
                 return resized(source, 2, 39, 1920, 1080)
-            if number == 47 and size == (1922, 1085):
+            if number == 68 and size == (1922, 1085):
                 return resized(source, 1, 4, 1920, 1080)
             return resized(source, 0, 0, *size)
         finally:
