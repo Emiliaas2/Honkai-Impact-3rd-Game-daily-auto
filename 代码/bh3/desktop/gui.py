@@ -134,7 +134,7 @@ class Window:
         reward_index = resource_index = 0
         for i, step in enumerate(STEPS):
             if step.spends:
-                x, y = 460, 116 + resource_index * 34
+                x, y = 460, 109 + resource_index * 28
                 resource_index += 1
             else:
                 x, y = 43, 109 + reward_index * 25

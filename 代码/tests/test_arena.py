@@ -1,0 +1,182 @@
+"""记忆战场离线测试，不连接游戏或发送输入。"""
+
+from dataclasses import replace
+from datetime import datetime
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from bh3.automation.arena import BOSSES, CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
+from bh3.automation.arena_vision import (
+    Arena, arena_card, arena_page, arena_result, arena_unlock, attempts_left, read_arena,
+)
+from bh3.automation.daily import Daily
+from bh3.automation.preview import preview_action
+from bh3.automation.replay import replay_args
+from bh3.automation.steps import selected_steps
+from bh3.automation.targets import F9, MAIN
+from bh3.automation.vision import Vision
+from bh3.paths import DEFAULT_FRAMES
+from bh3.windows.win32 import Images, WIDTH
+
+
+FIRST = Arena(12, 0, ((0, 6), (0, 6), (0, 5)), True)
+LAST = Arena(8, 0, ((5, 6), (5, 6), (4, 5)), False)
+
+
+class ArenaTests(unittest.TestCase):
+    def setUp(self):
+        args = SimpleNamespace(steps=["arena_sweep"], replay_time=datetime(2026, 12, 20))
+        self.daily = Daily(Mock(), None, None, args, Mock())
+        self.daily.log = Mock()
+
+    def test_weekdays_and_selection(self):
+        d = self.daily
+        d.bridge = Mock()
+        d.arena_entry = Mock()
+        for day in range(14, 21):
+            d.args.replay_time = datetime(2026, 12, day)
+            d.arena()
+            self.assertEqual(d.bridge.call_count, day - 14)
+            self.assertEqual(d.arena_entry.call_count, day - 14)
+        self.assertEqual(d.results["arena_sweep"], "已跳过")
+        args = SimpleNamespace(early_tasks=False, spend=False, commissions=0)
+        self.assertNotIn("arena_sweep", selected_steps(args))
+        args.spend = True
+        self.assertIn("arena_sweep", selected_steps(args))
+        args = replay_args(DEFAULT_FRAMES / "运行-20261214-100000-test", [
+            {"事件": "本轮计划", "模式": "run", "任务": ["arena_sweep"], "委托上限": 1}], None)
+        self.assertEqual(args.replay_time.weekday(), 0)
+
+    def test_attempts_are_read_from_pixels(self):
+        # 实测 34 和 22 的白色笔画，以及模拟的单位数和遮挡。
+        for expected, line in (
+            (34, (2568, 7692, 7182, 6342, 7164, 4092, 1064, 512, 1920, 1776, 1596, 7964, 8188, 3820, 1024)),
+            (22, (16, 6680, 7742, 7942, 6622, 6396, 6268, 0, 6168, 7740, 7982, 7558, 6364, 6268, 32)),
+            (6, (512, 4088, 8190, 7398, 6342, 8140, 4044, 1024)),
+            (0, (784, 8184, 7676, 6188, 6668, 8188, 4092, 32)),
+            (None, ()), (None, (8191, 8191, 8191, 8191, 8191, 8191, 8191)),
+        ):
+            frame = bytearray(WIDTH * 382 * 3)
+            for x, col in enumerate(line, 661 - len(line)):
+                for y in range(14):
+                    if col & (1 << y):
+                        pos = ((322 + y) * WIDTH + x + round((7 - y) / 4)) * 3
+                        frame[pos:pos + 3] = b"\xff" * 3
+            self.assertEqual(attempts_left(frame), expected)
+
+    def test_limits_and_verification(self):
+        self.assertIsNone(LAST.target())
+        self.assertIsNone(replace(FIRST, left=0).target())
+        self.assertEqual(replace(FIRST, progress=((5, 6), (4, 6), (0, 5))).target(), 1)
+        self.assertEqual(replace(FIRST, progress=((6, 6), (5, 6), (3, 5))).target(), 2)
+        after = Arena(10, 0, ((2, 6), (0, 6), (0, 5)), True)
+        self.assertTrue(FIRST.verified(after))
+        for wrong in (FIRST, replace(after, left=9), replace(after, left=13),
+                      Arena(10, 1, ((0, 6), (2, 6), (0, 5)), True),
+                      Arena(6, 0, ((6, 6), (0, 6), (0, 5)), False)):
+            self.assertFalse(FIRST.verified(wrong))
+
+    def simulate(self, states):
+        d = self.daily
+        current = iter(states)
+        screen = next(current)
+        clicks = []
+
+        def wait(label, *checks, **kwargs):
+            for index, check in enumerate(checks):
+                if check(screen):
+                    return index, screen
+            raise RuntimeError("等待" + label + "超时")
+
+        def tap(label, point, check, **kwargs):
+            nonlocal screen
+            self.assertTrue(check(screen), label)
+            clicks.append(point)
+            if kwargs.get("spends"):
+                d.resource_attempted = True
+            screen = next(current)
+
+        d.wait, d.tap = wait, tap
+        d.v.page.side_effect = lambda im, name: im == name
+        for func, check in (("read_arena", lambda im: im if isinstance(im, Arena) else None),
+                            ("arena_page", lambda im: isinstance(im, Arena)),
+                            ("arena_result", lambda im: im == "result"),
+                            ("arena_unlock", lambda im: im == "unlock")):
+            mock = patch("bh3.automation.arena." + func, side_effect=check)
+            mock.start()
+            self.addCleanup(mock.stop)
+        return clicks
+
+    def test_repeat_then_switch_boss_and_stop_at_highest(self):
+        start = replace(FIRST, left=22)
+        a = Arena(20, 0, ((2, 6), (0, 6), (0, 5)), True)
+        b = Arena(17, 0, ((5, 6), (0, 6), (0, 5)), False)
+        c = Arena(12, 1, ((5, 6), (5, 6), (0, 5)), False)
+        clicks = self.simulate([start, "result", a, "result", "unlock", b, replace(b, selected=1, enabled=True),
+                                "unlock", c, replace(c, selected=2, enabled=True), "result", LAST, "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, SWEEP, CONFIRM_RESULT, DISMISS_UNLOCK,
+                                  BOSSES[1], SWEEP, DISMISS_UNLOCK, BOSSES[2], SWEEP, CONFIRM_RESULT, MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+
+    def test_mismatch_never_retries(self):
+        clicks = self.simulate([FIRST, "result", replace(FIRST, left=11)])
+        with self.assertRaisesRegex(RuntimeError, "进度变化一致"):
+            self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT])
+        self.assertEqual(self.daily.results["arena_sweep"], "待核对")
+
+    def test_disabled_sweep_returns_without_spending(self):
+        clicks = self.simulate([replace(FIRST, enabled=False), "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已跳过")
+        self.assertFalse(self.daily.resource_attempted)
+
+    def test_missing_entry_returns_home(self):
+        d = self.daily
+        d.wait = Mock(return_value=(0, bytes(WIDTH * 382 * 3)))
+        d.tap = Mock()
+        d.arena_screen = Mock()
+        d.execute_step("arena_sweep", d.arena_entry)
+        self.assertEqual(d.tap.call_args.args[1], (108, 21))
+        d.arena_screen.assert_not_called()
+        self.assertEqual(d.results["arena_sweep"], "已跳过")
+
+    def test_debug_cancel_does_not_spend(self):
+        d = self.daily
+        d.single_step = True
+        d.wait_key = Mock(return_value=F9)
+        clicks = self.simulate([FIRST, "bridge"])
+        d.execute_step("arena_sweep", d.arena_screen)
+        self.assertEqual(clicks, [MAIN])
+        self.assertEqual(d.results["arena_sweep"], "已跳过")
+        self.assertFalse(d.resource_attempted)
+
+    def test_other_pages_do_not_match(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            for n in vision.files:
+                image = vision.read(n)
+                self.assertFalse(arena_page(image) or arena_result(image) or arena_unlock(image), n)
+                if n in (46, 58, 68):
+                    self.assertIsNone(arena_card(image))
+
+    def test_local_marked_frames(self):
+        # 完整截图只保存在提供样本的工作区。
+        files = sorted((DEFAULT_FRAMES / "记忆战场").glob("PixPin_2026-12-20_22-*.png"))
+        if len(files) != 7:
+            self.skipTest("未提供本机的七张战场标注原图")
+        with Images(), patch.object(Daily, "arena_open", return_value=True):
+            vision = Vision(DEFAULT_FRAMES)
+            frames = [Images.from_file(path, None) for path in files]
+            pages = [read_arena(frames[i]) for i in (0, 2, 4, 5, 6)]
+            self.assertEqual([page.left for page in pages], [36, 34, 31, 26, 22])
+            self.assertEqual([page.target() for page in pages], [0, 0, 1, 2, None])
+            self.assertEqual(pages[-1], replace(LAST, left=22))
+            for before, after in zip(pages, pages[1:]):
+                self.assertTrue(before.verified(after))
+            for frame, point in zip(frames, (SWEEP, CONFIRM_RESULT, SWEEP, DISMISS_UNLOCK, SWEEP, SWEEP, MAIN)):
+                self.assertEqual(preview_action(vision, frame, {"arena_sweep"}).point, point)
+                self.assertIsNone(preview_action(vision, frame, {"material_sweep"}).point)

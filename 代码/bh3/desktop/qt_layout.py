@@ -26,7 +26,7 @@ GROUPS = (
     ("登录福利", ("sign", "month")),
     ("舰团", ("fleet_pool", "fleet_contribution", "commissions")),
     ("家园", ("home_gold", "expedition_rewards", "work_rewards", "expedition_dispatch", "work_dispatch")),
-    ("材料", ("material_sweep",)),
+    ("出击", ("arena_sweep", "material_sweep")),
     ("日常", ("early_tasks", "daily_rewards")),
 )
 

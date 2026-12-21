@@ -1,5 +1,6 @@
 """登录福利和中止后的页面恢复。"""
 
+from .arena_vision import arena_page
 from .steps import STEP_BY_KEY
 from .targets import (
     BACK,
@@ -48,10 +49,21 @@ class LoginTasks:
                 entry.append(self.guard("work_dispatch_unavailable"))
                 entry.append(self.guard("work_dispatch", "work_dispatch_cancel"))
             self.log("正在识别当前游戏页面。若停在未识别的弹窗，请先在游戏中处理。", flush=True)
+        if self.selected == {"arena_sweep"} or getattr(self.args, "resume", False):
+            recovery += ("arena",)
+            entry.append(arena_page)
         self.log("正在识别进入游戏入口。若游戏要求输入账号或完成验证，请在游戏窗口处理。", flush=True)
         current, frame = self.wait("进入游戏入口或游戏内页面", *entry, timeout=LOGIN_TIMEOUT,
                                    stable_for=1, during_login=True)
         page = (pages + recovery)[current]
+        if page == "arena":
+            if self.selected == {"arena_sweep"} and self.arena_open():
+                self.execute_step("arena_sweep", self.arena_screen)
+                self.selected -= {"arena_sweep"}
+            else:
+                self.tap("记忆战场返回舰桥", MAIN, arena_page)
+                self.wait("舰桥", entry[0])
+            page = "bridge"
         if page in recovery:
             if page == "reward_high":
                 self.dismiss_reward("reward_high", "续跑前确认任务奖励")

@@ -23,6 +23,7 @@ STEPS = (
     Step("expedition_dispatch", "家园远征派遣", spends=True),
     Step("work_rewards", "家园打工领奖", True),
     Step("work_dispatch", "家园打工派遣", spends=True),
+    Step("arena_sweep", "记忆战场减负", spends=True),
     Step("material_sweep", "材料远征减负", spends=True),
     Step("daily_rewards", "日常任务和历练值奖励", True),
 )

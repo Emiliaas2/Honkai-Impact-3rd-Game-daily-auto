@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from .arena_vision import arena_page, arena_result, arena_unlock
 from .daily import Daily
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY
 
@@ -80,6 +81,19 @@ class Preview(Daily):
             ("reward_medium", sweep, "减负奖励确定"),
             ("reward_high", tasks, "任务奖励确定"),
         )
+        if arena_page(self.last) or arena_result(self.last) or arena_unlock(self.last):
+            if "arena_sweep" not in self.selected:
+                return Action("记忆战场减负未勾选。")
+            if not self.arena_open():
+                return Action("周一记忆战场未开放。")
+            if arena_page(self.last):
+                self.arena_screen()
+            else:
+                self.arena_feedback()
+        if ("arena_sweep" in self.selected and self.arena_open()
+                and self.v.has(self.last, "recommend_home")
+                and (self.v.page(self.last, "recommend") or self.v.page(self.last, "sortie_active"))):
+            self.arena_entry()
         if self.v.page(self.last, "mail"):
             return Action("邮件一键领取尚未接入自动运行。")
         if self.v.page(self.last, "recommend_no_material"):

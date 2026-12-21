@@ -101,7 +101,8 @@ class WindowTests(unittest.TestCase):
     @patch("bh3.desktop.qt_run.Worker")
     def test_preview_disables_cleanup_until_finished(self, worker):
         window = self.window
-        self.assertEqual(len(window.selected()), 13)
+        self.assertEqual(len(window.selected()), 14)
+        self.assertIn("arena_sweep", window.selected())
         window.set_selection(["work_dispatch"])
         fake = worker.return_value
         fake.messages = SimpleQueue()

@@ -1,5 +1,6 @@
 """按照勾选项目调度日常流程。"""
 
+from .arena import ArenaTasks
 from .fleet import FleetTasks
 from .home import HomeTasks
 from .interaction import Interaction
@@ -8,7 +9,7 @@ from .missions import MissionTasks
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, selected_steps
 
 
-class Daily(LoginTasks, MissionTasks, FleetTasks, HomeTasks, Interaction):
+class Daily(LoginTasks, MissionTasks, FleetTasks, HomeTasks, ArenaTasks, Interaction):
     def run(self):
         if not self.start():
             return
@@ -18,6 +19,8 @@ class Daily(LoginTasks, MissionTasks, FleetTasks, HomeTasks, Interaction):
             self.fleet()
         if self.selected & HOME_STEPS:
             self.home()
+        if "arena_sweep" in self.selected:
+            self.execute_step("arena_sweep", self.arena)
         if "material_sweep" in self.selected:
             self.execute_step("material_sweep", self.reduce)
         if "daily_rewards" in self.selected:

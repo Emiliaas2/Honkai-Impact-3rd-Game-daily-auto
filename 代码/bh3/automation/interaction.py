@@ -206,7 +206,8 @@ class Interaction:
 
     def confirm_resource(self, label, condition, point, cancel, *, verify=None):
         def ready(image):
-            return (condition(image) and yellow(image, (point[0] + 35, point[1]))
+            # 没有确认框的直接消耗按钮由调用方校验其启用状态。
+            return (condition(image) and (cancel is None or yellow(image, (point[0] + 35, point[1])))
                     and (verify is None or verify(image)))
 
         if not self.single_step:
@@ -222,7 +223,10 @@ class Interaction:
         self.log(f"{label}。F7 指向目标，F8 确认消耗，F9 跳过，Esc 中止。", flush=True)
         key = self.wait_key(label, condition, point, keys=(F7, F8, F9), timeout=300, can_confirm=ready)
         if key == F9:
-            self.tap("取消 " + label, cancel, condition, confirmed=True)
+            if cancel is not None:
+                self.tap("取消 " + label, cancel, condition, confirmed=True)
+            elif self.trace:
+                self.trace.record("取消资源操作", label, frame)
             return False
         self.tap(label, point, ready, confirmed=True, spends=True)
         return True

@@ -1,0 +1,104 @@
+"""记忆战场只执行战场减负，不进入手动挑战。"""
+
+from datetime import datetime
+
+from .arena_vision import arena_card, arena_page, arena_result, arena_unlock, read_arena
+from .targets import MAIN
+from .vision import RECOMMEND_HOME
+
+
+SWEEP = (490, 360)
+CONFIRM_RESULT = (340, 280)
+DISMISS_UNLOCK = (395, 99)
+BOSSES = ((85, 76), (85, 135), (85, 193))
+
+
+class ArenaTasks:
+    def arena_open(self):
+        now = getattr(self.args, "replay_time", None) or datetime.now()
+        return now.weekday() != 0
+
+    def arena(self):
+        if not self.arena_open():
+            self.report_result("arena_sweep", "已跳过", "周一记忆战场未开放。")
+            return
+        self.bridge("出击")
+        self.arena_entry()
+
+    def arena_entry(self):
+        recommend = self.guard("recommend", "recommend_home")
+        sortie = self.guard("sortie_active", "recommend_home")
+        index, frame = self.wait("记忆战场入口", recommend, sortie, stable_for=1)
+        if index == 1:
+            self.tap("切换到推荐", (197, 55), sortie)
+            _, frame = self.wait("记忆战场推荐页", recommend, stable_for=1)
+        point = arena_card(frame)
+        if point is None:
+            self.tap("记忆战场未找到，返回舰桥", RECOMMEND_HOME, recommend)
+            self.report_result("arena_sweep", "已跳过", "推荐页未识别到记忆战场入口。")
+            return
+        self.tap("推荐页记忆战场", point, lambda im: recommend(im) and arena_card(im) == point)
+        self.arena_screen()
+
+    def arena_feedback(self):
+        # 难度解锁可能紧接结算出现。每种弹窗至多处理一次，不重试消耗。
+        pending = [(arena_result, "记忆战场结算确定", CONFIRM_RESULT),
+                   (arena_unlock, "关闭战场难度开启提示", DISMISS_UNLOCK)]
+        for turn in range(2):
+            checks = [item[0] for item in pending]
+            if turn:
+                checks.append(arena_page)
+            index, _ = self.wait("记忆战场减负结果", *checks, stable_for=0.45)
+            if index == len(pending):
+                break
+            guard, label, point = pending.pop(index)
+            self.tap(label, point, guard)
+
+    def arena_screen(self):
+        branch, frame = self.wait("记忆战场次数、选中框和进度", lambda im: read_arena(im) is not None,
+                                  arena_page, stable_for=lambda im: 2 if read_arena(im) is None else 0.65)
+        if branch:
+            self.tap("战场读数不完整，返回舰桥", MAIN, arena_page)
+            self.report_result("arena_sweep", "已跳过", "无法核对挑战次数、选中首领、进度或减负按钮。")
+            return
+        state = read_arena(frame)
+        initial = state.left
+        result = "已完成"
+        while True:
+            self.log(f"记忆战场 · 今日剩余 {state.left} 次 · "
+                     + "、".join(f"{n}/{limit}" for n, limit in state.progress), flush=True)
+            row = state.target()
+            if row is None:
+                reason = "今日次数已用完。" if not state.left else "各首领均已到达最高难度。"
+                break
+            if row != state.selected:
+                self.tap(f"选择战场首领 {row + 1}", BOSSES[row], lambda im: read_arena(im) == state)
+
+                def switched(im):
+                    current = read_arena(im)
+                    return (current is not None and current.selected == row
+                            and current.progress == state.progress and current.left == state.left)
+
+                _, frame = self.wait("战场切换首领", switched, stable_for=0.65)
+                state = read_arena(frame)
+            if not state.enabled:
+                result = "部分完成" if initial > state.left else "已跳过"
+                reason = f"首领 {row + 1} 尚未到最高难度，但战场减负不可用。"
+                break
+            if not self.confirm_resource(f"战场减负 · 首领 {row + 1}", lambda im: read_arena(im) == state,
+                                         SWEEP, None):
+                result = "部分完成" if initial > state.left else "已跳过"
+                reason = "单步调试取消后续战场减负。"
+                break
+            self.arena_feedback()
+
+            def verified(im):
+                current = read_arena(im)
+                return current is not None and state.verified(current)
+
+            # 每次必须扣除正数次挑战，且仅该首领进度增加同样的数值。
+            _, frame = self.wait("战场剩余次数与进度变化一致", verified, stable_for=0.65)
+            state = read_arena(frame)
+        self.tap("记忆战场主菜单", MAIN, arena_page)
+        self.wait("记忆战场返回舰桥", self.guard("bridge"))
+        self.report_result("arena_sweep", result, f"挑战次数 {initial} → {state.left}。{reason}")

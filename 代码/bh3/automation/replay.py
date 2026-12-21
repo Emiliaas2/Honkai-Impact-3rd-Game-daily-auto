@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
-from bh3.storage.run_history import RunProgress, TraceReader
+from bh3.storage.run_history import RunProgress, TraceReader, record_time
 from bh3.windows.win32 import Images
 
 from .daily import Daily
@@ -62,6 +62,7 @@ def replay_args(directory, entries, cancel_file):
     connection = any(entry.get("事件") == "开始" and entry.get("步骤") == "连接崩坏3" for entry in entries)
     resume = any(entry.get("事件") == "本轮计划" and entry.get("步骤") == "剩余任务" for entry in entries)
     return SimpleNamespace(steps=steps, commissions=count, debug=mode == "debug", resume=resume,
+                           replay_time=record_time(directory),
                            launch_game=connection, cancel_file=cancel_file)
 
 
@@ -138,6 +139,9 @@ class ReplayDaily(Daily):
         # 回放不发送按键，下一次 tap 会对录制的确认画面执行同一可用性检查。
         del condition, point, timeout, during_login
         check_cancel(self.args)
+        if F9 in keys and any(e.get("事件") == "取消资源操作" and e.get("步骤") == label
+                             for e in self.chunk.frames):
+            return F9
         if self.chunk.click is None:
             raise ReplayGap(f"「{label}」没有录到确认或取消。")
         step = self.chunk.click.get("步骤", "")
