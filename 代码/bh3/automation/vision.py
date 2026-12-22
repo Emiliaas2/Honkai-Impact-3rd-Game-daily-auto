@@ -49,6 +49,8 @@ REGIONS = {
     "month_bonus_days": ("06a", 132, 295, 37, 11, 15),
     "month_bonus_amount": ("06a", 626, 294, 40, 18, 30),
     "month_bonus_hint": ("06a", 327, 348, 142, 18, 20),
+    "month_bonus_reward": ("06b", 304, 73, 71, 20, 15),
+    "month_bonus_reward_amount": ("06b", 325, 202, 31, 15, 13),
     "login_event": (9, 298, 346, 84, 16, 15),
     "login_event_close_icon": (9, 647, 11, 21, 18, 16),
     "bridge_task": (10, 23, 56, 30, 16, 23),
@@ -433,11 +435,11 @@ class Vision:
                 if expected and len(expected & actual) >= 0.72 * len(expected | actual):
                     return True
             return False
-        if name in ("month_reward", "month_crystal_reward"):
+        if name in ("month_reward", "month_bonus_reward"):
             x, y = MONTH_REWARD_CONFIRM
-            return (yellow(image, (x + 40, y)) and match("month_reward")
+            # 每日「获得奖励」×60 和累计「登录福利」×500 只共用图标、按钮和底层标签。
+            return (yellow(image, (x + 40, y)) and match(name) and match(name + "_amount")
                     and match("month_reward_crystals")
-                    and (name == "month_crystal_reward" or match("month_reward_amount"))
                     and (match("month_reward_underlay")
                          or self.has(image, "month_reward_underlay", dy=MONTH_TAB_SHIFT)))
         if name == "contribution_reward":

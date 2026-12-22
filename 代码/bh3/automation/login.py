@@ -28,7 +28,7 @@ from .vision import (
 class LoginTasks:
     def start(self):
         ready_pages = ("bridge", "sign", "month", "sign_reward", "month_reward", "login_overlay",
-                       "recommend_no_material")
+                       "recommend_no_material", "month_bonus_reward")
         pages = (*ready_pages, "login")
         entry = [self.guard(page) for page in pages]
         recovery = ()
@@ -97,7 +97,8 @@ class LoginTasks:
             current, frame = self.wait("登录后的页面", *(self.guard(item) for item in ready_pages),
                                        timeout=LOGIN_TIMEOUT, stable_for=2, during_login=True)
             page = ready_pages[current]
-        while page in ("sign_reward", "month_reward") and page.removesuffix("_reward") not in self.selected:
+        reward_steps = {"sign_reward": "sign", "month_reward": "month", "month_bonus_reward": "month"}
+        while page in reward_steps and reward_steps[page] not in self.selected:
             self.log("游戏已打开，请完成当前提示。请手动确认未勾选的福利奖励，确认后自动继续。", flush=True)
             following = [item for item in ready_pages if item != page]
             current, frame = self.wait("手动确认福利奖励", *(self.guard(item) for item in following),
@@ -111,10 +112,10 @@ class LoginTasks:
             return self.login_sign(pending_reward=True)
         if page == "sign" and not yellow(frame, BACK):
             return self.login_sign()
-        if page == "month_reward" or (page == "month" and not yellow(frame, BACK)):
+        if page in ("month_reward", "month_bonus_reward") or (page == "month" and not yellow(frame, BACK)):
             if "sign" in self.selected:
                 self.report_result("sign", "已跳过", "当前已在登录弹出的月卡页。")
-            return self.login_month(pending_reward=page == "month_reward")
+            return self.login_month(page)
         if page in BENEFIT_TABS:
             self.login_benefits(page)
         else:
@@ -138,9 +139,10 @@ class LoginTasks:
                 self.log("游戏已打开，请完成当前提示。未勾选签到，请手动处理签到页，随后自动继续。", flush=True)
             state, _ = self.wait("签到后的月卡、登录弹窗或舰桥", self.guard("month"), month_tab,
                                  self.guard("login_overlay"), self.guard("bridge"), self.guard("month_reward"),
+                                 self.guard("month_bonus_reward"),
                                  timeout=LOGIN_TIMEOUT if manual else BENEFIT_TIMEOUT)
-            if state == 4:
-                return self.login_month(pending_reward=True)
+            if state in (4, 5):
+                return self.login_month("month_reward" if state == 4 else "month_bonus_reward")
             if state == 1:
                 self.tap("切换到月卡福利", MONTH_LOGIN_TAB, month_tab)
             if state < 2:
@@ -153,9 +155,11 @@ class LoginTasks:
             return True
         return self.finish_login_benefits("sign")
 
-    def login_month(self, *, pending_reward=False):
+    def login_month(self, page="month"):
         if "month" in self.selected:
-            self.execute_step("month", self.confirm_month_reward if pending_reward else self.claim_month)
+            actions = {"month": self.claim_month, "month_reward": self.confirm_month_reward,
+                       "month_bonus_reward": self.confirm_month_bonus}
+            self.execute_step("month", actions[page])
         return self.finish_login_benefits("month")
 
     def finish_login_benefits(self, page):
@@ -287,6 +291,8 @@ class LoginTasks:
 
     def claim_month_bonus(self):
         self.tap("月卡累计15天领取 ×500", MONTH_BONUS_CLAIM, self.guard("month_bonus"))
-        # 仅在点击累计奖励后复用月卡水晶弹窗，日常领取仍严格匹配 ×60。
-        self.tap("月卡累计奖励确定", MONTH_REWARD_CONFIRM, self.guard("month_crystal_reward"))
+        self.confirm_month_bonus()
+
+    def confirm_month_bonus(self):
+        self.tap("月卡累计奖励确定", MONTH_REWARD_CONFIRM, self.guard("month_bonus_reward"))
         self.wait("月卡累计奖励确认后的页面", self.month_received, timeout=BENEFIT_TIMEOUT)

@@ -119,7 +119,7 @@ class DailyTests(unittest.TestCase):
                 self.assertIn("远征中 0 → " + str(int(increased)), entry["原因"])
 
     def test_unselected_popups_wait_for_manual_input(self):
-        for number in (2, 3, 5, 6):
+        for number in (2, 3, 5, 6, "06a", "06b"):
             with self.subTest(number=number):
                 daily = self.daily("home_gold")
                 frames = iter([self.vision.read(number), self.vision.read(10)])
@@ -143,18 +143,16 @@ class DailyTests(unittest.TestCase):
         daily.login_month.assert_called_once_with()
 
     def test_month_bonus_after_daily_crystals_and_on_resume(self):
-        # 用 06 号实拍弹窗测试共用的标题、图标、月卡背景和按钮，不把它当作数量样本。
-        reward, bonus, event, bridge = map(self.vision.read, (6, "06a", 9, 10))
-        self.assertTrue(self.vision.page(reward, "month_crystal_reward"))
-        self.assertFalse(self.vision.page(self.vision.read(76), "month_crystal_reward"))
+        claim, reward, bonus, popup, event, bridge = map(self.vision.read, (5, 6, "06a", "06b", 9, 10))
         for start, expected in (
-            ([self.vision.read(5), reward, bonus], [(396, 350), (340, 289), (643, 274), (340, 289)]),
-            ([bonus], [(643, 274), (340, 289)]),
-            ([self.vision.read(5), reward], [(396, 350), (340, 289)]),
+            ([claim, reward, bonus, popup], [(396, 350), (340, 289), (643, 274), (340, 289)]),
+            ([bonus, popup], [(643, 274), (340, 289)]),
+            ([popup], [(340, 289)]),
+            ([claim, reward], [(396, 350), (340, 289)]),
         ):
             daily = self.daily("month")
-            daily.args.resume = len(start) == 1
-            frames = start + ([reward] if start[-1] == bonus else []) + [event, bridge]
+            daily.args.resume = start[0] != claim
+            frames = start + [event, bridge]
 
             def wait(label, *checks, **kwargs):
                 daily.last = frames[0]

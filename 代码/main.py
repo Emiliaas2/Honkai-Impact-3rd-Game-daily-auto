@@ -42,6 +42,7 @@ FIXTURES = {
     5: ("month", "月卡领取 ×60", BENEFIT_CLAIMS["month"]),
     6: ("month_reward", "月卡奖励确定", MONTH_REWARD_CONFIRM),
     "06a": ("month_bonus", "月卡累计15天领取500水晶", MONTH_BONUS_CLAIM),
+    "06b": ("month_bonus_reward", "月卡累计奖励确定", MONTH_REWARD_CONFIRM),
     7: ("month", "月卡已领取返回", BACK),
     8: ("weekly_settlement", "关闭超弦空间结算", WEEKLY_SETTLEMENT_CLOSE),
     9: ("login_event", "关闭登录活动弹窗", LOGIN_EVENT_CLOSE),
@@ -174,7 +175,7 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a）")
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):

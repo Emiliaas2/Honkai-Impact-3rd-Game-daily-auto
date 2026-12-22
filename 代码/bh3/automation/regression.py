@@ -14,6 +14,7 @@ def check_samples(vision):
     checks = {
         4: vision.benefit_state(samples[4], "sign") == "done",
         "06a": preview_action(vision, vision.read("06a"), {"month"}).point == (643, 274),
+        "06b": preview_action(vision, vision.read("06b"), {"month"}).point == (340, 289),
         7: vision.benefit_state(samples[7], "month") == "done",
         19: commissions_left(vision.read(16)) is None and commissions_left(samples[19]) == 2,
         31: vision.page(samples[31], "contribution"),
