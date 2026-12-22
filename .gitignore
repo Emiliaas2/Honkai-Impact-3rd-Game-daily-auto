@@ -4,6 +4,7 @@
 /代码/运行记录/
 /另一台电脑运行日志/
 /代码/.gui-deps/
+/.build-tools/
 __pycache__/
 *.py[cod]
 .venv/

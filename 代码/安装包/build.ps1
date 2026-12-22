@@ -3,13 +3,16 @@
     [string] $Compiler,
     [string] $Python = 'python',
     [string] $PyInstallerPath,
-    [string] $BuildRoot = (Join-Path ([IO.Path]::GetTempPath()) ('bh3-build-' + [guid]::NewGuid().ToString('N')))
+    [string] $BuildRoot = (Join-Path ([IO.Path]::GetTempPath()) ('bh3-build-' + [guid]::NewGuid().ToString('N'))),
+    [string] $ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
 $code = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $project = Split-Path -Parent $code
-$version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
+$version = if ($ReleaseVersion) { $ReleaseVersion } else {
+    [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
+}
 $releaseDate = [datetime]::MinValue
 if ($version -notmatch '^(?<date>[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?)\.(?<revision>[1-9][0-9]{0,4})$' -or
     [int] $Matches.revision -gt [uint16]::MaxValue -or
@@ -119,7 +122,7 @@ $packageSource = Join-Path $setup $packageName
 foreach ($executable in (Get-Item -LiteralPath $exe, $packageSource)) {
     $info = $executable.VersionInfo
     if (([string] $info.FileVersion).Trim() -ne $version -or ([string] $info.ProductVersion).Trim() -ne $version) {
-        throw "$($executable.Name) 的文件版本或产品版本与 VERSION 不一致。"
+        throw "$($executable.Name) 的文件版本或产品版本与目标版本 $version 不一致。"
     }
 }
 
@@ -127,7 +130,12 @@ $destination = Join-Path $release $packageName
 $pending = Join-Path $release "$packageBaseName.$([guid]::NewGuid().ToString('N')).pending"
 try {
     Copy-Item -LiteralPath $packageSource -Destination $pending
-    Move-Item -LiteralPath $pending -Destination $destination -Force
+    if ($ReleaseVersion) {
+        # 一键打包并发完成时也不能覆盖已发布的同名文件。
+        [IO.File]::Move($pending, $destination)
+    } else {
+        Move-Item -LiteralPath $pending -Destination $destination -Force
+    }
 } finally {
     if (Test-Path -LiteralPath $pending) {
         Remove-Item -LiteralPath $pending
