@@ -76,7 +76,7 @@ class LoginTasks:
                 self.dismiss_reward("contribution_reward", "舰团贡献奖励确定")
                 page = "contribution"
             if page == "work_dispatch":
-                # 旧弹窗遮住了列表余额，取消后由正常流程重新读数和核对。
+                # 先取消旧弹窗，回到地图重新记录派遣前的小钟数量。
                 self.tap("续跑前取消旧打工确认", WORK_DISPATCH_CANCEL,
                          self.guard("work_dispatch", "work_dispatch_cancel"))
                 page = "work"

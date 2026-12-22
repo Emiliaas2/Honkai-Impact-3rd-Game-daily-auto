@@ -57,7 +57,7 @@ class Preview(Daily):
         routes = (
             ("recycle_confirm", {"commissions"}, self.confirm_commission),
             ("expedition_dispatch", {"expedition_dispatch"}, self.confirm_expedition),
-            ("work_dispatch", {"work_dispatch"}, lambda: self.work_dialog(self.last)),
+            ("work_dispatch", {"work_dispatch"}, self.work_dialog),
             ("reduce_confirm", sweep, self.confirm_sweep),
             ("hall", FLEET_STEPS, self.fleet_hall),
             ("recycle", FLEET_STEPS, self.recycle_screen),

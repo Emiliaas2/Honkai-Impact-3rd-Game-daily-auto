@@ -39,7 +39,11 @@ class PreviewTests(unittest.TestCase):
             (35, {"home_gold", "expedition_rewards"}, (430, 354)),
             (35, {"home_gold"}, (31, 18)),
             (44, {"work_rewards"}, (625, 361)),
-            (46, {"work_dispatch"}, None),  # 饭团余额已遮挡
+            (46, {"work_dispatch"}, (534, 361)),
+            (47, {"work_dispatch"}, (534, 361)),
+            (48, {"work_dispatch"}, (433, 329)),
+            (49, {"work_dispatch"}, (433, 329)),
+            (49, {"work_rewards"}, None),
             (46, {"work_rewards"}, (31, 18)),
             (50, {"work_dispatch"}, (242, 329)),
             (50, {"work_rewards"}, None),

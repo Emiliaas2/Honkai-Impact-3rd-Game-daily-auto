@@ -5,7 +5,7 @@ from functools import lru_cache
 from bh3.windows.win32 import WIDTH
 
 
-def columns(frame, x, y, width, height, italic=False, *, threshold=165, red=False):
+def columns(frame, x, y, width, height, italic=False, *, threshold=165):
     columns = [0] * width
     for row in range(height):
         # 反向校正斜体，避免相邻数字在水平方向上重叠。
@@ -14,8 +14,7 @@ def columns(frame, x, y, width, height, italic=False, *, threshold=165, red=Fals
         for col in range(width):
             index = start + 3 * col
             b, g, r = frame[index:index + 3]
-            ink = r > 175 and g < 145 and b < 145 if red else min(b, g, r) >= threshold
-            if ink:
+            if min(b, g, r) >= threshold:
                 columns[col] |= 1 << row
     return tuple(columns)
 

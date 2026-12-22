@@ -28,6 +28,68 @@ class DailyTests(unittest.TestCase):
         daily.tap = Mock()
         return daily
 
+    def work_run(self, *numbers):
+        daily = self.daily("work_dispatch")
+        frames = iter(self.vision.read(n) for n in numbers)
+
+        def wait(label, *checks, **kwargs):
+            daily.last = next(frames)
+            for index, check in enumerate(checks):
+                if check(daily.last):
+                    return index, daily.last
+            raise RuntimeError("等待" + label + "超时")
+
+        def tap(label, point, condition, **kwargs):
+            self.assertTrue(condition(daily.last), label)
+            if kwargs.get("spends"):
+                daily.resource_attempted = True
+
+        daily.wait = wait
+        daily.tap.side_effect = tap
+        return daily
+
+    def test_work_succeeds_with_banner_or_new_clocks(self):
+        self.assertEqual(self.vision.work_clocks(self.vision.read(47)), 0)
+        self.assertEqual(self.vision.work_clocks(self.vision.read(53)), 5)
+        for dialog, result in ((48, 52), (49, 53)):
+            with self.subTest(dialog=dialog, result=result):
+                daily = self.work_run(47, dialog, result, 53)
+                daily.execute_step("work_dispatch", daily.work_dispatch)
+                self.assertEqual(daily.results["work_dispatch"], "已完成")
+                self.assertEqual([c.args[1] for c in daily.tap.call_args_list], [(534, 361), (433, 329)])
+
+    def test_work_no_dispatch_cancels_without_spending(self):
+        daily = self.work_run(46, 50, 51)
+        daily.execute_step("work_dispatch", daily.work_dispatch)
+        self.assertFalse(daily.resource_attempted)
+        self.assertEqual(daily.results["work_dispatch"], "已跳过")
+        self.assertEqual([c.args[1] for c in daily.tap.call_args_list], [(534, 361), (242, 329)])
+
+    def test_work_debug_cancel(self):
+        daily = self.work_run(47, 49, 49)
+        daily.single_step = True
+        daily.wait_key = Mock(return_value=F9)
+        daily.execute_step("work_dispatch", daily.work_dispatch)
+        self.assertFalse(daily.resource_attempted)
+        self.assertEqual(daily.results["work_dispatch"], "已跳过")
+        self.assertEqual(daily.tap.call_args.args[1], (242, 329))
+
+    def test_work_no_evidence_after_confirmation_does_not_retry(self):
+        for result in (47, 49):
+            daily = self.work_run(47, 49, result)
+            with self.assertRaisesRegex(RuntimeError, "新增倒计时"):
+                daily.execute_step("work_dispatch", daily.work_dispatch)
+            self.assertEqual(daily.results["work_dispatch"], "待核对")
+            self.assertEqual(daily.tap.call_count, 2)
+
+    def test_work_existing_clocks_do_not_count_as_new(self):
+        daily = self.work_run(47, 49, 53)
+        daily.v = Mock(wraps=self.vision)
+        daily.v.work_clocks.return_value = 5
+        with self.assertRaisesRegex(RuntimeError, "新增倒计时"):
+            daily.execute_step("work_dispatch", daily.work_dispatch)
+        self.assertEqual(daily.results["work_dispatch"], "待核对")
+
     def test_expedition_samples(self):
         before, after = map(read_expedition, (self.before, self.after))
         self.assertEqual(before, Reading(240, 480))

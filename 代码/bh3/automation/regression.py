@@ -3,13 +3,13 @@
 from .arena_vision import arena_card, read_arena
 from .expedition import Reading, read_expedition
 from .preview import preview_action
-from .resources import commissions_left, food_balance, projected_food
+from .resources import commissions_left
 from .targets import BACK, HOME_GOLD_POINT, MAIN
 from .vision import exhausted_cards, full_gold_icon
 
 
 def check_samples(vision):
-    samples = {n: vision.read(n) for n in (4, 7, 19, 31, 39, 42, 51, 69, 73, 80, 81)}
+    samples = {n: vision.read(n) for n in (4, 7, 19, 31, 39, 42, 47, 51, 52, 53, 69, 73, 80, 81)}
     before, after = (read_expedition(samples[n]) for n in (39, 42))
     checks = {
         4: vision.benefit_state(samples[4], "sign") == "done",
@@ -33,9 +33,11 @@ def check_samples(vision):
         checks[number] = checks[number] and action.point == expected
     checks.update({
         34: full_gold_icon(vision.read(34), HOME_GOLD_POINT),
-        47: food_balance(vision.read(47)) == 417,
-        49: projected_food(vision.read(49)) == 67,
-        53: food_balance(vision.read(53)) == 67,
+        47: preview_action(vision, samples[47], {"work_dispatch"}).point == (534, 361),
+        49: preview_action(vision, vision.read(49), {"work_dispatch"}).point == (433, 329),
+        52: vision.page(samples[52], "work") and not vision.has(samples[52], "work_notice_clear"),
+        53: (vision.work_clocks(samples[53]) > vision.work_clocks(samples[47])
+             and vision.has(samples[53], "work_notice_clear")),
         56: arena_card(vision.read(56)) == (339, 297),
         57: arena_card(vision.read(57)) == (550, 297),
         69: exhausted_cards(samples[69]) == 0 and vision.reduce_available(samples[69]),

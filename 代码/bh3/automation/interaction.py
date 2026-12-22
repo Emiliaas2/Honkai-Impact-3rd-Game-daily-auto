@@ -204,11 +204,10 @@ class Interaction:
                 self.trace.record("指向目标", label, frame, point)
             self.log(f"鼠标已移到 {label}，按 F8 点击。", flush=True)
 
-    def confirm_resource(self, label, condition, point, cancel, *, verify=None):
+    def confirm_resource(self, label, condition, point, cancel):
         def ready(image):
             # 没有确认框的直接消耗按钮由调用方校验其启用状态。
-            return (condition(image) and (cancel is None or yellow(image, (point[0] + 35, point[1])))
-                    and (verify is None or verify(image)))
+            return condition(image) and (cancel is None or yellow(image, (point[0] + 35, point[1])))
 
         if not self.single_step:
             self.tap("自动确认 " + label, point, ready, spends=True)

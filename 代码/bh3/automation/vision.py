@@ -101,7 +101,8 @@ REGIONS = {
     "work_dispatch": (48, 300, 25, 78, 25, 15),
     "work_dispatch_disabled": (50, 383, 319, 106, 22, 16),
     "work_dispatch_cancel": (50, 220, 318, 47, 22, 18),
-    "work_notice_clear": (52, 250, 177, 14, 28, 25),
+    "work_success": (52, 272, 181, 136, 19, 18),
+    "work_notice_clear": (53, 250, 177, 14, 28, 25),
     "recommend": (65, 167, 46, 53, 20, 18),
     "recommend_home": (66, 96, 11, 24, 18, 15),
     "material_card": (65, 32, 328, 76, 20, 16),
@@ -352,6 +353,32 @@ class Vision:
         self.expedition_tab_masks = tuple(tab_ink(versions[REGIONS["reward_expedition"][0]], box) for box in EXPEDITION_TAB_BOXES)
         self.reduce_label_mask = tab_ink(versions[REGIONS["reduce_button"][0]], REDUCE_LABEL_BOX)
         self.month_bonus_digit = tab_ink(versions["06a"], MONTH_BONUS_DAY_BOX)
+        # 只取小钟的亮环和暗边，不包含右侧的倒计时文字。
+        clock = versions[53][1::3]
+        center_left = 132 * WIDTH + 203
+        offsets = [dy * WIDTH + dx for dy in range(-5, 6) for dx in range(12)]
+        self.clock_light = [i for i in offsets if clock[center_left + i] >= 200]
+        self.clock_dark = [i for i in offsets if clock[center_left + i] <= 130]
+        if not self.clock_light or not self.clock_dark:
+            raise ValueError("53 号参考图缺少打工倒计时小钟。")
+
+    def work_clocks(self, image):
+        """在打工地图上查找小钟。项目位置会变化，忽略资源栏和底部按钮。"""
+        green = image[1::3]
+        clocks = []
+        for y in range(30, 330):
+            for pos in range(y * WIDTH, (y + 1) * WIDTH - 11):
+                # 先筛左右两侧亮于内圈的候选，再比较整圈与暗边的对比度。
+                if green[pos] - green[pos + 2] < 15 or green[pos + 11] - green[pos + 9] < 15:
+                    continue
+                light = sum(green[pos + i] for i in self.clock_light) / len(self.clock_light)
+                dark = sum(green[pos + i] for i in self.clock_dark) / len(self.clock_dark)
+                if light - dark < 70:
+                    continue
+                x = pos % WIDTH
+                if not any(abs(x - cx) < 6 and abs(y - cy) < 6 for cx, cy in clocks):
+                    clocks.append((x, y))
+        return len(clocks)
 
     def read(self, number):
         if number not in self.files:

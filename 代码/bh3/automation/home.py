@@ -1,7 +1,6 @@
 """家园金币、远征和打工。"""
 
 from .expedition import read_expedition
-from .resources import food_balance, projected_food
 from .targets import (
     BACK,
     EXPEDITION_CLAIM,
@@ -160,46 +159,40 @@ class HomeTasks:
             self.wait("打工奖励已领取", done)
 
     def work_dispatch(self):
-        _, frame = self.wait("打工派遣状态", self.guard("work"))
+        def on_map(image):
+            return self.v.page(image, "work") and not self.v.has(image, "work_success")
+
+        _, frame = self.wait("打工派遣状态", on_map)
         if not yellow(frame, (534, 361)):
             self.report_result("work_dispatch", "已跳过", "一键打工按钮当前不可用。")
             return
-        ready = self.guard("work", point=(534, 361))
-        if food_balance(frame) is None:
-            _, frame = self.wait("打工顶部饭团余额", lambda image: ready(image) and food_balance(image) is not None,
-                                 stable_for=0.45, timeout=3)
-        balance = food_balance(frame)
-        self.tap("一键打工", (534, 361), lambda image: ready(image) and food_balance(image) == balance)
-        self.work_dialog(frame)
+        before = self.v.work_clocks(frame)
+        self.tap("一键打工", (534, 361), lambda image: on_map(image) and yellow(image, (534, 361)))
+        if not self.work_dialog():
+            return
 
-    def work_dialog(self, frame):
+        def dispatched(image):
+            return self.v.page(image, "work") and (
+                self.v.has(image, "work_success") or self.v.work_clocks(image) > before
+            )
+
+        _, result = self.wait("打工派遣成功提示或新增倒计时", dispatched, stable_for=0.45)
+        self.wait("打工派遣提示消失", self.guard("work", "work_notice_clear"))
+        reason = "已显示派遣成功提示。" if self.v.has(result, "work_success") else "地图上已出现新的打工倒计时。"
+        self.report_result("work_dispatch", "已完成", reason)
+
+    def work_dialog(self):
         x, y = WORK_DISPATCH_CONFIRM
         ready = self.guard("work_dispatch", point=(x + 35, y))
-        unavailable = self.guard("work_dispatch_unavailable")
-        balance = food_balance(frame)
-        # 只重读确认框，不重开弹窗，也不重复发送确认。
-        for attempt in range(3):
-            state, dialog = self.wait("打工确认状态", unavailable, ready, stable_for=0.45)
-            if state == 0:
-                self.cancel_unavailable_work()
-                return
-            after = projected_food(dialog)
-            if balance is not None and after is not None and after < balance:
-                break
-            values = (("顶部余额", balance), ("预计余额", after))
-            detail = "，".join(f"{key} {value if value is not None else '未识别'}" for key, value in values)
-            if attempt < 2:
-                self.log(f"重新读取饭团 {attempt + 1}/2 · {detail}", flush=True)
-        else:
-            raise RuntimeError(f"饭团核对失败，{detail}，未确认打工派遣。")
-        if self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM, WORK_DISPATCH_CANCEL,
-                                 verify=lambda image: projected_food(image) == after):
-            self.wait("饭团余额更新", lambda image: self.v.page(image, "work")
-                      and food_balance(image) == after, stable_for=0.45)
-            self.wait("打工派遣提示消失", self.guard("work", "work_notice_clear"))
-            self.report_result("work_dispatch", "已完成", f"饭团 {balance} → {after}，消耗 {balance - after}。")
-        else:
+        state, _ = self.wait("打工确认状态", self.guard("work_dispatch_unavailable"), ready, stable_for=0.45)
+        if state == 0:
+            self.cancel_unavailable_work()
+            return False
+        if not self.confirm_resource("派遣打工", self.guard("work_dispatch"), WORK_DISPATCH_CONFIRM,
+                                     WORK_DISPATCH_CANCEL):
             self.report_result("work_dispatch", "已跳过", "单步调试中取消了派遣。")
+            return False
+        return True
 
     def cancel_unavailable_work(self):
         self.tap("无可派遣打工，取消", WORK_DISPATCH_CANCEL, self.guard("work_dispatch_unavailable"))
