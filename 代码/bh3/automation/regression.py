@@ -1,6 +1,6 @@
 """补充样本的离线验收。既检查页面状态，也检查当前任务的下一步。"""
 
-from .arena_vision import arena_card, read_arena
+from .arena_vision import Arena, arena_card, read_arena
 from .expedition import Reading, read_expedition
 from .preview import preview_action
 from .resources import commissions_left
@@ -40,6 +40,8 @@ def check_samples(vision):
              and vision.has(samples[53], "work_notice_clear")),
         56: arena_card(vision.read(56)) == (339, 297),
         57: arena_card(vision.read(57)) == (550, 297),
+        "61a": read_arena(vision.read("61a")) == Arena(0, ((5, 6), (0, 6), (0, 5)), False),
+        "62a": read_arena(vision.read("62a")) == Arena(1, ((5, 6), (1, 6), (0, 5)), False),
         69: exhausted_cards(samples[69]) == 0 and vision.reduce_available(samples[69]),
         73: exhausted_cards(samples[73]) == 3 and not vision.reduce_available(samples[73]),
     })

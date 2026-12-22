@@ -13,7 +13,7 @@ from bh3.automation.arena_vision import (
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
 from bh3.automation.replay import replay_args
-from bh3.automation.steps import selected_steps
+from bh3.automation.steps import STEP_BY_KEY, selected_steps
 from bh3.automation.targets import F9, MAIN
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
@@ -124,11 +124,11 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT])
         self.assertEqual(self.daily.results["arena_sweep"], "待核对")
 
-    def test_disabled_sweep_returns_without_spending(self):
+    def test_disabled_sweep_completes_without_spending(self):
         clicks = self.simulate([replace(FIRST, enabled=False), "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [MAIN])
-        self.assertEqual(self.daily.results["arena_sweep"], "已跳过")
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
         self.assertFalse(self.daily.resource_attempted)
 
     def test_disabled_after_progress_returns_without_retry(self):
@@ -136,7 +136,30 @@ class ArenaTests(unittest.TestCase):
         clicks = self.simulate([FIRST, "result", after, "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, MAIN])
-        self.assertEqual(self.daily.results["arena_sweep"], "部分完成")
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+
+    def test_gray_at_limit_switches_boss_then_gray_below_limit_finishes_today(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            first, second, exhausted = (read_arena(vision.read(n)) for n in ("61a", 62, "62a"))
+        clicks = self.simulate([first, second, "result", exhausted, "bridge"])
+        d = self.daily
+        d.execute_step("arena_sweep", d.arena_screen)
+        self.assertEqual(clicks, [BOSSES[1], SWEEP, CONFIRM_RESULT, MAIN])
+        self.assertEqual(d.results["arena_sweep"], "已完成")
+
+        # 单跑战场不关游戏，只有完整日常通过且回到舰桥才关闭。
+        d.args.run, d.args.resume = True, False
+        d.stage = "返回舰桥"
+        d.window = Mock()
+        d.check_stop = Mock()
+        d.read = Mock(return_value="bridge")
+        d.close_after_full_run()
+        d.window.close_game.assert_not_called()
+        d.args.steps = list(STEP_BY_KEY)
+        d.results.update(dict.fromkeys(STEP_BY_KEY.keys() - {"arena_sweep"}, "已完成"))
+        d.close_after_full_run()
+        d.window.close_game.assert_called_once_with()
 
     def test_highest_difficulty_never_clicks_even_when_lit(self):
         clicks = self.simulate([replace(LAST, enabled=True), "bridge"])
@@ -167,7 +190,7 @@ class ArenaTests(unittest.TestCase):
     def test_other_pages_do_not_match(self):
         with Images():
             vision = Vision(DEFAULT_FRAMES)
-            for n in vision.files.keys() - set(range(58, 65)):
+            for n in vision.files.keys() - set(range(58, 65)) - {"61a", "62a"}:
                 image = vision.read(n)
                 self.assertFalse(arena_page(image) or arena_result(image) or arena_unlock(image), n)
                 if n in (65, 66, 67):
@@ -176,7 +199,7 @@ class ArenaTests(unittest.TestCase):
     def test_marked_frames(self):
         with Images(), patch.object(Daily, "arena_open", return_value=True):
             vision = Vision(DEFAULT_FRAMES)
-            for n, target in ((56, (339, 297)), (57, (550, 297))):
+            for n, target in ((56, (339, 297)), (57, (550, 297)), ("61a", BOSSES[1]), ("62a", MAIN)):
                 self.assertEqual(preview_action(vision, vision.read(n), {"arena_sweep"}).point, target)
             frames = [vision.read(n) for n in range(58, 65)]
             pages = [read_arena(frames[i]) for i in (0, 2, 4, 5, 6)]

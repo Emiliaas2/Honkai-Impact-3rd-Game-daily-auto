@@ -86,8 +86,8 @@ class ArenaTasks:
                 _, frame = self.wait("战场切换首领", switched, stable_for=0.65)
                 state = read_arena(frame)
             if not state.enabled:
-                result = "部分完成" if sweeps else "已跳过"
-                reason = f"首领 {row + 1} 尚未到最高难度，但战场减负不可用。"
+                # 已先排除最高难度。当前首领仍可推进但按钮变灰，按今日减负完成处理。
+                reason = f"首领 {row + 1} 未到最高难度，减负按钮已变灰，今日减负完成。"
                 break
 
             def ready(im):

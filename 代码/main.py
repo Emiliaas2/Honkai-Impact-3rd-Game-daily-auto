@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from bh3.automation.arena import CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
+from bh3.automation.arena import BOSSES, CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
 from bh3.automation.arena_vision import arena_page, arena_result, arena_unlock
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
@@ -98,7 +98,9 @@ FIXTURES = {
     59: (arena_result, "战场结算确定", CONFIRM_RESULT),
     60: (arena_page, "第一位首领继续减负", SWEEP),
     61: (arena_unlock, "关闭难度开启提示", DISMISS_UNLOCK),
+    "61a": (arena_page, "首领达到上限，选择第二位首领", BOSSES[1]),
     62: (arena_page, "第二位首领", SWEEP),
+    "62a": (arena_page, "今日减负完成，返回舰桥", MAIN),
     63: (arena_page, "第三位首领", SWEEP),
     64: (arena_page, "战场减负完成", MAIN),
     65: ("recommend", "材料远征", RECOMMEND_MATERIAL_POINT),
@@ -175,7 +177,7 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b）")
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b、61a、62a）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):

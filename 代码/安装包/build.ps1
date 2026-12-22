@@ -25,9 +25,9 @@ $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
     Where-Object { $_.Name -cmatch '^\d{2}[a-z]? ' } | Sort-Object Name
 $numbers = @($frames | ForEach-Object { $_.BaseName.Split(' ')[0] })
-$expected = @(1..84 | ForEach-Object { '{0:D2}' -f $_ }) + '06a', '06b'
+$expected = @(1..84 | ForEach-Object { '{0:D2}' -f $_ }) + '06a', '06b', '61a', '62a'
 if (($numbers -join ',') -ne (($expected | Sort-Object) -join ',')) {
-    throw '01–84、06a 或 06b 号标记图片缺失或重复。'
+    throw '01–84、06a、06b、61a 或 62a 号标记图片缺失或重复。'
 }
 
 $buildRootPath = [IO.Path]::GetFullPath($BuildRoot)
