@@ -13,6 +13,7 @@ def check_samples(vision):
     before, after = (read_expedition(samples[n]) for n in (39, 42))
     checks = {
         4: vision.benefit_state(samples[4], "sign") == "done",
+        "06a": preview_action(vision, vision.read("06a"), {"month"}).point == (643, 274),
         7: vision.benefit_state(samples[7], "month") == "done",
         19: commissions_left(vision.read(16)) is None and commissions_left(samples[19]) == 2,
         31: vision.page(samples[31], "contribution"),

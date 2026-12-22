@@ -20,10 +20,11 @@ if ($version -notmatch '^(?<date>[1-9][0-9]{3}\.[1-9][0-9]?\.[1-9][0-9]?)\.(?<re
 $packageBaseName = "BH3Daily-Setup-v$version"
 $Compiler = (Get-Command -Name $Compiler -ErrorAction Stop).Source
 $frames = Get-ChildItem -LiteralPath (Join-Path $project '标记图片') -Filter '*.png' -File |
-    Where-Object { $_.Name -match '^\d{2} ' } | Sort-Object Name
-$numbers = @($frames | ForEach-Object { [int] $_.Name.Substring(0, 2) })
-if (($numbers -join ',') -ne ((1..84) -join ',')) {
-    throw '01–84 号标记图片缺失或重复。'
+    Where-Object { $_.Name -cmatch '^\d{2}[a-z]? ' } | Sort-Object Name
+$numbers = @($frames | ForEach-Object { $_.BaseName.Split(' ')[0] })
+$expected = @(1..84 | ForEach-Object { '{0:D2}' -f $_ }) + '06a'
+if (($numbers -join ',') -ne (($expected | Sort-Object) -join ',')) {
+    throw '01–84 或 06a 号标记图片缺失或重复。'
 }
 
 $buildRootPath = [IO.Path]::GetFullPath($BuildRoot)
@@ -65,7 +66,7 @@ $bundle = @(
 $frameStage = Join-Path $buildRootPath 'frames'
 New-Item -ItemType Directory -Path $frameStage -Force | Out-Null
 foreach ($frame in $frames) {
-    $target = Join-Path $frameStage ($frame.Name.Substring(0, 2) + '.png')
+    $target = Join-Path $frameStage ($frame.BaseName.Split(' ')[0] + '.png')
     Copy-Item -LiteralPath $frame.FullName -Destination $target
     $bundle += @('--add-data', "${target}:标记图片/日常")
 }

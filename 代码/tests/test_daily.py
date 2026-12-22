@@ -142,6 +142,53 @@ class DailyTests(unittest.TestCase):
         daily.tap.assert_called_once()
         daily.login_month.assert_called_once_with()
 
+    def test_month_bonus_after_daily_crystals_and_on_resume(self):
+        # 用 06 号实拍弹窗测试共用的标题、图标、月卡背景和按钮，不把它当作数量样本。
+        reward, bonus, event, bridge = map(self.vision.read, (6, "06a", 9, 10))
+        self.assertTrue(self.vision.page(reward, "month_crystal_reward"))
+        self.assertFalse(self.vision.page(self.vision.read(76), "month_crystal_reward"))
+        for start, expected in (
+            ([self.vision.read(5), reward, bonus], [(396, 350), (340, 289), (643, 274), (340, 289)]),
+            ([bonus], [(643, 274), (340, 289)]),
+            ([self.vision.read(5), reward], [(396, 350), (340, 289)]),
+        ):
+            daily = self.daily("month")
+            daily.args.resume = len(start) == 1
+            frames = start + ([reward] if start[-1] == bonus else []) + [event, bridge]
+
+            def wait(label, *checks, **kwargs):
+                daily.last = frames[0]
+                return next(i for i, check in enumerate(checks) if check(daily.last)), daily.last
+
+            def tap(label, point, condition, **kwargs):
+                self.assertTrue(condition(frames.pop(0)), label)
+
+            daily.wait = wait
+            daily.tap.side_effect = tap
+            self.assertFalse(daily.start())
+            self.assertEqual(daily.results["month"], "已完成")
+            self.assertEqual([c.args[1] for c in daily.tap.call_args_list], expected + [(658, 20)])
+            self.assertEqual(frames, [bridge])
+
+    def test_month_bonus_rejects_stale_page_and_does_not_retry(self):
+        daily = self.daily("month")
+        bonus = self.vision.read("06a")
+        daily.wait = Mock(return_value=(1, bonus))
+
+        def tap(label, point, condition, **kwargs):
+            if point == (643, 274):
+                self.assertTrue(condition(bonus))
+                self.assertFalse(condition(self.vision.read(7)))
+            else:
+                self.assertFalse(condition(bonus))
+                raise RuntimeError("等待累计奖励超时")
+
+        daily.tap.side_effect = tap
+        with self.assertRaisesRegex(RuntimeError, "累计奖励超时"):
+            daily.execute_step("month", daily.claim_month)
+        self.assertEqual(daily.results["month"], "中止")
+        self.assertEqual([c.args[1] for c in daily.tap.call_args_list], [(643, 274), (340, 289)])
+
     def test_weekly_settlement_in_login_flow(self):
         bridge, event = self.vision.read(10), self.vision.read(9)
         weekly = bytearray(len(bridge))

@@ -23,7 +23,7 @@ from bh3.automation.steps import STEP_BY_KEY, check_cancel, selected_steps
 from bh3.automation.vision import (
     BENEFIT_CLAIMS, DAILY_REWARD_POINTS, LOGIN_EVENT_CLOSE, MONTH_REWARD_CONFIRM, RECOMMEND_HOME,
     RECOMMEND_MATERIAL_POINT, SIGN_REWARD_CONFIRM, SORTIE_MATERIAL_POINT, TASKS_CATEGORY_POINT,
-    WEEKLY_SETTLEMENT_CLOSE, WORK_DISPATCH_CANCEL, Vision, login_preview,
+    MONTH_BONUS_CLAIM, WEEKLY_SETTLEMENT_CLOSE, WORK_DISPATCH_CANCEL, Vision, frame_key, login_preview,
 )
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
@@ -41,6 +41,7 @@ FIXTURES = {
     4: ("sign", "已签到返回", BACK),
     5: ("month", "月卡领取 ×60", BENEFIT_CLAIMS["month"]),
     6: ("month_reward", "月卡奖励确定", MONTH_REWARD_CONFIRM),
+    "06a": ("month_bonus", "月卡累计15天领取500水晶", MONTH_BONUS_CLAIM),
     7: ("month", "月卡已领取返回", BACK),
     8: ("weekly_settlement", "关闭超弦空间结算", WEEKLY_SETTLEMENT_CLOSE),
     9: ("login_event", "关闭登录活动弹窗", LOGIN_EVENT_CLOSE),
@@ -133,7 +134,7 @@ def arguments():
     modes.add_argument("--run", action="store_true", help="运行日常流程并点击游戏窗口")
     modes.add_argument("--debug", action="store_true", help="逐步确认点击，保存截图和步骤日志")
     modes.add_argument("--check-frames", action="store_true", help=f"离线检查 {len(FIXTURES)} 张关键帧")
-    modes.add_argument("--preview-frames", type=int, nargs="+", metavar="编号", help="离线导出指定帧的点击预览")
+    modes.add_argument("--preview-frames", type=frame_key, nargs="+", metavar="编号", help="离线导出指定帧的点击预览")
     modes.add_argument("--inspect-frame", type=Path, metavar="图片", help="离线查看截图的模板匹配分数")
     modes.add_argument("--replay-run", type=Path, metavar="记录目录", help="用保存的运行记录离线回放当前流程")
     parser.add_argument("--template", help="诊断时指定一个 vision.py 中的模板名称")
@@ -173,7 +174,7 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84）")
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):
@@ -194,13 +195,13 @@ def offline(args, vision):
         matched = expected(image) if callable(expected) else vision.page(image, expected)
         if not matched:
             failed.append(number)
-            print(f"{number:02d} 未识别 {label}")
+            print(f"{str(number).zfill(2)} 未识别 {label}")
         elif args.preview_frames:
-            write_preview(args.output / f"{number:02d} {label}.png", image, point)
+            write_preview(args.output / f"{str(number).zfill(2)} {label}.png", image, point)
     if args.check_frames:
         failed.extend(check_samples(vision))
     if failed:
-        raise RuntimeError("关键帧识别未通过：" + ", ".join(f"{n:02d}" for n in failed))
+        raise RuntimeError("关键帧识别未通过：" + ", ".join(str(n).zfill(2) for n in failed))
     print(f"已验证 {len(numbers)} 张关键帧")
     if args.preview_frames:
         print(f"点击预览图：{args.output}")

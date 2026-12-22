@@ -1,5 +1,6 @@
 """从标注图提取局部模板，识别游戏窗口中的页面与动作状态。"""
 
+import re
 from statistics import median
 
 from bh3.windows.win32 import HEIGHT, WIDTH, Images
@@ -9,6 +10,8 @@ from bh3.windows.win32 import HEIGHT, WIDTH, Images
 BENEFIT_CLAIMS = {"sign": (388, 354), "month": (396, 350)}
 SIGN_REWARD_CONFIRM = (340, 282)
 MONTH_REWARD_CONFIRM = (340, 289)
+MONTH_BONUS_CLAIM = (643, 274)
+MONTH_BONUS_DAY_BOX = (136, 294, 7, 12)
 REWARD_CONFIRM = (340, 290)
 LOGIN_EVENT_CLOSE = (658, 20)
 WEEKLY_SETTLEMENT_CLOSE = (235, 25)  # 顶部空白处，避开左侧 BP 和右侧资源栏。
@@ -43,6 +46,9 @@ REGIONS = {
     "month_reward_crystals": (6, 311, 139, 60, 53, 18),
     "month_reward_amount": (6, 326, 202, 29, 15, 13),
     "month_reward_underlay": (6, 9, 94, 69, 19, 15),
+    "month_bonus_days": ("06a", 132, 295, 37, 11, 15),
+    "month_bonus_amount": ("06a", 626, 294, 40, 18, 30),
+    "month_bonus_hint": ("06a", 327, 348, 142, 18, 20),
     "login_event": (9, 298, 346, 84, 16, 15),
     "login_event_close_icon": (9, 647, 11, 21, 18, 16),
     "bridge_task": (10, 23, 56, 30, 16, 23),
@@ -312,15 +318,20 @@ def tab_ink(image, box, dx=0, dy=0):
     return {index for index, contrast in enumerate(contrasts) if contrast >= peak * 0.55}
 
 
+def frame_key(token):
+    """主图用整数，分支图保留 06a 这样的编号，避免后续图号整体变动。"""
+    return int(token) if token.isdecimal() else token
+
+
 class Vision:
     def __init__(self, directory):
         self.files = {}
         for path in sorted(directory.glob("*.png")):
             first = path.stem.split(maxsplit=1)[0]
-            if first.isdecimal():
-                number = int(first)
+            if re.fullmatch(r"\d+[a-z]?", first):
+                number = frame_key(first)
                 if number in self.files:
-                    raise ValueError(f"关键帧编号重复 {number:02d}")
+                    raise ValueError(f"关键帧编号重复 {first}")
                 self.files[number] = path
         versions = {}
         self.patterns = {}
@@ -338,10 +349,11 @@ class Vision:
             self.patterns[name] = Pattern(image, region)
         self.expedition_tab_masks = tuple(tab_ink(versions[REGIONS["reward_expedition"][0]], box) for box in EXPEDITION_TAB_BOXES)
         self.reduce_label_mask = tab_ink(versions[REGIONS["reduce_button"][0]], REDUCE_LABEL_BOX)
+        self.month_bonus_digit = tab_ink(versions["06a"], MONTH_BONUS_DAY_BOX)
 
     def read(self, number):
         if number not in self.files:
-            raise FileNotFoundError(f"关键帧文件夹缺少 {number:02d} 号图片。")
+            raise FileNotFoundError(f"关键帧文件夹缺少 {str(number).zfill(2)} 号图片。")
         return Images.from_file(self.files[number], number)
 
     def has(self, image, state, dx=0, dy=0):
@@ -410,10 +422,22 @@ class Vision:
         if name == "month":
             shift = MONTH_TAB_SHIFT if yellow(image, (28, 16)) else 0
             return self.has(image, "month", dy=shift) and match("month_offer")
-        if name == "month_reward":
+        if name == "month_bonus":
+            if not (self.page(image, "month") and match("month_bonus_hint")
+                    and match("month_bonus_amount") and match("month_bonus_days")):
+                return False
+            # 14/15 和 15/15 的整行差异很小，单独比对分子个位的「5」。
+            expected = self.month_bonus_digit
+            for dx in (0, -1, 1):
+                actual = tab_ink(image, MONTH_BONUS_DAY_BOX, dx=dx)
+                if expected and len(expected & actual) >= 0.72 * len(expected | actual):
+                    return True
+            return False
+        if name in ("month_reward", "month_crystal_reward"):
             x, y = MONTH_REWARD_CONFIRM
             return (yellow(image, (x + 40, y)) and match("month_reward")
-                    and match("month_reward_crystals") and match("month_reward_amount")
+                    and match("month_reward_crystals")
+                    and (name == "month_crystal_reward" or match("month_reward_amount"))
                     and (match("month_reward_underlay")
                          or self.has(image, "month_reward_underlay", dy=MONTH_TAB_SHIFT)))
         if name == "contribution_reward":

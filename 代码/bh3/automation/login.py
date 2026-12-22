@@ -16,6 +16,7 @@ from .targets import (
 from .vision import (
     BENEFIT_CLAIMS,
     LOGIN_EVENT_CLOSE,
+    MONTH_BONUS_CLAIM,
     MONTH_REWARD_CONFIRM,
     SIGN_REWARD_CONFIRM,
     WEEKLY_SETTLEMENT_CLOSE,
@@ -256,17 +257,22 @@ class LoginTasks:
         def inactive(frame):
             return self.v.benefit_state(frame, "month") == "inactive"
 
-        state, _ = self.wait("月卡领取状态", claim, done, inactive, timeout=BENEFIT_TIMEOUT)
+        state, _ = self.wait("月卡领取状态", claim, self.guard("month_bonus"), done, inactive,
+                             timeout=BENEFIT_TIMEOUT)
+        if state == 1:
+            return self.claim_month_bonus()
         if state:
-            reason = "月卡奖励今日已领取。" if state == 1 else "未识别到有效月卡。"
+            reason = "月卡奖励今日已领取。" if state == 2 else "未识别到有效月卡。"
             self.report_result("month", "已跳过", reason)
             return
 
         self.tap("月卡领取 ×60", BENEFIT_CLAIMS["month"], claim)
-        state, _ = self.wait("月卡领取结果", self.guard("month_reward"), self.month_received,
+        state, _ = self.wait("月卡领取结果", self.guard("month_reward"), self.guard("month_bonus"), self.month_received,
                              timeout=BENEFIT_TIMEOUT)
         if state == 0:
             self.confirm_month_reward()
+        elif state == 1:
+            self.claim_month_bonus()
 
     def month_received(self, frame):
         return (self.v.benefit_state(frame, "month") == "done"
@@ -274,4 +280,13 @@ class LoginTasks:
 
     def confirm_month_reward(self):
         self.tap("月卡奖励确定", MONTH_REWARD_CONFIRM, self.guard("month_reward"))
-        self.wait("月卡确认后的页面", self.month_received, timeout=BENEFIT_TIMEOUT)
+        state, _ = self.wait("月卡确认后的页面", self.guard("month_bonus"), self.month_received,
+                             timeout=BENEFIT_TIMEOUT)
+        if state == 0:
+            self.claim_month_bonus()
+
+    def claim_month_bonus(self):
+        self.tap("月卡累计15天领取 ×500", MONTH_BONUS_CLAIM, self.guard("month_bonus"))
+        # 仅在点击累计奖励后复用月卡水晶弹窗，日常领取仍严格匹配 ×60。
+        self.tap("月卡累计奖励确定", MONTH_REWARD_CONFIRM, self.guard("month_crystal_reward"))
+        self.wait("月卡累计奖励确认后的页面", self.month_received, timeout=BENEFIT_TIMEOUT)

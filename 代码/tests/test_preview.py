@@ -49,6 +49,10 @@ class PreviewTests(unittest.TestCase):
             (77, {"daily_rewards"}, (646, 339)),
             (11, {"early_tasks"}, (74, 72)),
             (3, {"month"}, None),
+            (5, {"month"}, (396, 350)),
+            (6, {"month"}, (340, 289)),
+            ("06a", {"month"}, (643, 274)),
+            ("06a", {"home_gold"}, None),
             (38, {"expedition_dispatch"}, None),
         ):
             with self.subTest(number=number, keys=keys):
@@ -114,6 +118,17 @@ class PreviewTests(unittest.TestCase):
             image[start:start + 96 * 3] = bytes(96 * 3)
         self.assertFalse(self.vision.page(image, "sign_reward"))
         self.assertFalse(self.vision.page(self.vision.read(6), "sign_reward"))
+
+    def test_month_bonus_requires_days_hint_and_amount(self):
+        bonus = self.vision.read("06a")
+        for n in self.vision.files:
+            self.assertEqual(self.vision.page(self.vision.read(n), "month_bonus"), n == "06a", n)
+        for x, y, w, h in ((136, 294, 7, 12), (326, 347, 142, 18), (626, 294, 40, 18)):
+            frame = bytearray(bonus)
+            for row in range(y, y + h):
+                offset = (row * WIDTH + x) * 3
+                frame[offset:offset + w * 3] = bytes(w * 3)
+            self.assertFalse(self.vision.page(frame, "month_bonus"))
 
     def test_tasks_confirmation_with_occluded_button_center(self):
         image = bytearray(self.vision.read(76))
