@@ -55,21 +55,25 @@ class ArenaTasks:
             self.tap(label, point, guard)
 
     def arena_screen(self):
-        branch, frame = self.wait("记忆战场次数、选中框和进度", lambda im: read_arena(im) is not None,
+        branch, frame = self.wait("记忆战场首领进度和减负按钮", lambda im: read_arena(im) is not None,
                                   arena_page, stable_for=lambda im: 2 if read_arena(im) is None else 0.65)
         if branch:
             self.tap("战场读数不完整，返回舰桥", MAIN, arena_page)
-            self.report_result("arena_sweep", "已跳过", "无法核对挑战次数、选中首领、进度或减负按钮。")
+            self.report_result("arena_sweep", "已跳过", "无法确认当前首领进度或战场减负按钮状态。")
             return
         state = read_arena(frame)
-        initial = state.left
+        sweeps = 0
         result = "已完成"
         while True:
-            self.log(f"记忆战场 · 今日剩余 {state.left} 次 · "
-                     + "、".join(f"{n}/{limit}" for n, limit in state.progress), flush=True)
+            progress = "、".join(f"{p[0]}/{p[1]}" if p else "未识别" for p in state.progress)
+            self.log(f"记忆战场 · 首领进度 {progress}", flush=True)
             row = state.target()
             if row is None:
-                reason = "今日次数已用完。" if not state.left else "各首领均已到达最高难度。"
+                if None in state.progress:
+                    result = "部分完成" if sweeps else "已跳过"
+                    reason = "其他首领进度未识别，停止减负。"
+                else:
+                    reason = "各首领均已到达最高难度。"
                 break
             if row != state.selected:
                 self.tap(f"选择战场首领 {row + 1}", BOSSES[row], lambda im: read_arena(im) == state)
@@ -77,17 +81,22 @@ class ArenaTasks:
                 def switched(im):
                     current = read_arena(im)
                     return (current is not None and current.selected == row
-                            and current.progress == state.progress and current.left == state.left)
+                            and current.progress[row] == state.progress[row])
 
                 _, frame = self.wait("战场切换首领", switched, stable_for=0.65)
                 state = read_arena(frame)
             if not state.enabled:
-                result = "部分完成" if initial > state.left else "已跳过"
+                result = "部分完成" if sweeps else "已跳过"
                 reason = f"首领 {row + 1} 尚未到最高难度，但战场减负不可用。"
                 break
-            if not self.confirm_resource(f"战场减负 · 首领 {row + 1}", lambda im: read_arena(im) == state,
-                                         SWEEP, None):
-                result = "部分完成" if initial > state.left else "已跳过"
+
+            def ready(im):
+                current = read_arena(im)
+                return (current is not None and current.enabled and current.selected == row
+                        and current.progress[row] == state.progress[row])
+
+            if not self.confirm_resource(f"战场减负 · 首领 {row + 1}", ready, SWEEP, None):
+                result = "部分完成" if sweeps else "已跳过"
                 reason = "单步调试取消后续战场减负。"
                 break
             self.arena_feedback()
@@ -96,9 +105,9 @@ class ArenaTasks:
                 current = read_arena(im)
                 return current is not None and state.verified(current)
 
-            # 每次必须扣除正数次挑战，且仅该首领进度增加同样的数值。
-            _, frame = self.wait("战场剩余次数与进度变化一致", verified, stable_for=0.65)
+            _, frame = self.wait("本次战场首领进度增加", verified, stable_for=0.65)
             state = read_arena(frame)
+            sweeps += 1
         self.tap("记忆战场主菜单", MAIN, arena_page)
         self.wait("记忆战场返回舰桥", self.guard("bridge"))
-        self.report_result("arena_sweep", result, f"挑战次数 {initial} → {state.left}。{reason}")
+        self.report_result("arena_sweep", result, f"已确认减负 {sweeps} 次。{reason}")

@@ -5,21 +5,16 @@ from math import cos, sin, tau
 
 from bh3.windows.win32 import WIDTH
 
-from .digits import columns, recognize
+from .digits import columns
 from .vision import yellow
 
 
-# 从推荐卡片、今日剩余、挑战进度和难度开启提示提取的逐列掩码。
+# 从推荐卡片、挑战进度和难度开启提示提取的逐列掩码。
 CARD = (
     16383, 14271, 12339, 15359, 15359, 12339, 14131, 14259, 14259, 14211, 12679, 16383,
     16319, 16271, 12291, 16335, 12767, 12535, 14135, 14231, 14279, 13287, 12799, 16383,
     12415, 12927, 15107, 12911, 12399, 15327, 14595, 14351, 12891, 14087, 15359, 16383,
     15311, 14339, 14815, 14783, 15387, 13075, 12419, 13859, 14259, 12351, 16383, 16383,
-)
-REMAINING = (
-    16, 144, 136, 140, 150, 1190, 1668, 392, 144, 16, 0, 0, 0, 2046, 1126, 1090,
-    1090, 1090, 1126, 1638, 2044, 0, 0, 0, 746, 394, 2046, 266, 746, 0, 64, 1024,
-    2046, 0, 0, 1040, 664, 152, 1172, 1266, 2034, 148, 152, 664, 1040,
 )
 RESULT = (
     0, 2048, 3968, 248, 2206, 2312, 1944, 496, 56, 3840, 2288, 3230, 16, 0, 3840, 1152,
@@ -34,23 +29,6 @@ UNLOCK = (
     3616, 8184, 4926, 6544, 1236, 20, 0, 7168, 8128, 4324, 4164, 4164, 4164, 4164, 4164,
     4164, 6212, 3196, 60, 0, 4096, 4224,
 )
-
-# 右下角斜体数字，缺少的字形由同页积分、排名和结算进度补充。
-ATTEMPTS = {
-    "0": [(784, 8184, 7676, 6188, 6668, 8188, 4092, 32), (784, 8184, 7676, 6156, 6940, 8188, 3576)],
-    "1": [(24, 536, 8188, 8188, 1124), (24, 536, 8188, 8188, 96)],
-    "2": [(4112, 7740, 7982, 7558, 6620, 6396, 40), (16, 6680, 7742, 7942, 6622, 6396, 6268),
-          (6168, 7740, 7982, 7558, 6364, 6268, 32)],
-    "3": [(512, 3592, 7694, 6150, 6342, 8188, 4092, 32), (2568, 7692, 7182, 6342, 7164, 4092, 1064),
-          (512, 7692, 7182, 6214, 7166, 4092, 1468)],
-    "4": [(512, 1920, 1776, 1596, 7964, 8188, 3820, 1024), (512, 1920, 1272, 1084, 8092, 8188, 3180)],
-    "5": [(3610, 7806, 7278, 6182, 8166, 4068, 1220), (7704, 7420, 6252, 4204, 8172, 4044, 1024)],
-    "6": [(512, 4088, 8190, 6374, 6854, 8140, 4044), (512, 4088, 8190, 7398, 6342, 8140, 4044, 1024)],
-    "7": [(4, 6, 8070, 8070, 4094, 126, 62), (6, 6, 8062, 2046, 126, 14)],
-    "8": [(3992, 8190, 7406, 6246, 8190, 4092, 1064), (512, 3996, 8190, 7398, 6374, 8188, 4092, 1056)],
-    "9": [(2136, 7422, 7406, 6342, 8158, 4092, 1248), (3320, 7422, 6374, 6854, 8188, 4092, 96)],
-}
-
 
 def _matches(image, mask, x, y, height, threshold, limit):
     for dy in (0, -1, 1):
@@ -74,23 +52,6 @@ def arena_result(image):
 
 def arena_unlock(image):
     return _matches(image, UNLOCK, 304, 203, 14, 90, 140)
-
-
-def arena_page(image):
-    # 单位数时整段文字会右移。次数耗尽时不依赖「战斗开始」的颜色。
-    return (yellow(image, (122, 18)) and yellow(image, (31, 18))
-            and any(_matches(image, REMAINING, x, 324, 12, 150, 95) for x in (545, 548, 551)))
-
-
-def attempts_left(image):
-    line = columns(image, 640, 322, 24, 14, True, threshold=185)
-    ink = [i for i, col in enumerate(line) if col]
-    if not ink or not 18 <= ink[-1] <= 21 or any(b - a > 3 for a, b in zip(ink, ink[1:])):
-        return None
-    text = recognize(line, ATTEMPTS)
-    if not text or len(text) > 2 or (len(text) == 2 and text.startswith("0")):
-        return None
-    return int(text)
 
 
 def _rgb(image, x, y):
@@ -135,43 +96,51 @@ def _progress(image, row, active):
     return done, total
 
 
-@dataclass(frozen=True)
-class Arena:
-    left: int
-    selected: int
-    progress: tuple[tuple[int, int], ...]
-    enabled: bool
-
-    def target(self):
-        if self.left:
-            for row, (done, total) in enumerate(self.progress):
-                if done < total - 1:
-                    return row
-        return None
-
-    def verified(self, after):
-        row = self.selected
-        spent = self.left - after.left
-        done, total = self.progress[row]
-        expected = list(self.progress)
-        expected[row] = done + spent, total
-        return 0 < spent < total - done and after.progress == tuple(expected)
-
-
-def read_arena(image):
-    if not arena_page(image):
+def _selected_boss(image):
+    if not (yellow(image, (122, 18)) and yellow(image, (31, 18))):
         return None
     selected = [i for i, y in enumerate((50, 108, 166))
                 if sum(_cyan(_rgb(image, x, y)) for x in range(25, 101, 5)) >= 12]
-    left = attempts_left(image)
-    if len(selected) != 1 or left is None:
+    return selected[0] if len(selected) == 1 else None
+
+
+def arena_page(image):
+    row = _selected_boss(image)
+    return row is not None and any(_progress(image, i, i == row) is not None for i in range(3))
+
+
+@dataclass(frozen=True)
+class Arena:
+    selected: int
+    progress: tuple[tuple[int, int] | None, ...]
+    enabled: bool
+
+    def target(self):
+        # 优先处理当前首领。其他卡片暂时读不清，不影响已选首领减负。
+        available = [row for row, item in enumerate(self.progress)
+                     if item is not None and item[0] < item[1] - 1]
+        if self.selected in available:
+            return self.selected
+        return available[0] if available else None
+
+    def verified(self, after):
+        before = self.progress[self.selected]
+        current = after.progress[self.selected]
+        if not before or not current:
+            return False
+        done, total = before
+        return current[1] == total and done < current[0] < total
+
+
+def read_arena(image):
+    row = _selected_boss(image)
+    if row is None:
         return None
-    row = selected[0]
     progress = tuple(_progress(image, i, i == row) for i in range(3))
-    if None in progress:
+    if progress[row] is None:
         return None
     colors = [_rgb(image, x, 349) for x in (458, 471, 490, 502, 520)]
     enabled = sum(map(_cyan, colors)) >= 4
     if not enabled and sum(125 <= min(c) and max(c) < 190 and max(c) - min(c) < 15 for c in colors) < 4:
         return None
-    return Arena(left, row, progress, enabled)
+    return Arena(row, progress, enabled)

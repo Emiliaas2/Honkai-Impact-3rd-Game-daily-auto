@@ -44,9 +44,10 @@ def check_samples(vision):
         73: exhausted_cards(samples[73]) == 3 and not vision.reduce_available(samples[73]),
     })
     previous = None
-    for number, left in ((58, 36), (60, 34), (62, 31), (63, 26), (64, 22)):
+    for number, target in ((58, 0), (60, 0), (62, 1), (63, 2), (64, None)):
         state = read_arena(vision.read(number))
-        checks[number] = (state is not None and state.left == left
+        checks[number] = (state is not None and state.target() == target
+                          and state.enabled == (target is not None)
                           and (previous is None or previous.verified(state)))
         previous = state
     return [number for number, passed in checks.items() if not passed]

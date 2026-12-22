@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from bh3.automation.arena import BOSSES, CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
 from bh3.automation.arena_vision import (
-    Arena, arena_card, arena_page, arena_result, arena_unlock, attempts_left, read_arena,
+    Arena, arena_card, arena_page, arena_result, arena_unlock, read_arena,
 )
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
@@ -20,8 +20,8 @@ from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import Images, WIDTH
 
 
-FIRST = Arena(12, 0, ((0, 6), (0, 6), (0, 5)), True)
-LAST = Arena(8, 0, ((5, 6), (5, 6), (4, 5)), False)
+FIRST = Arena(0, ((0, 6), (0, 6), (0, 5)), True)
+LAST = Arena(0, ((5, 6), (5, 6), (4, 5)), False)
 
 
 class ArenaTests(unittest.TestCase):
@@ -48,34 +48,32 @@ class ArenaTests(unittest.TestCase):
             {"事件": "本轮计划", "模式": "run", "任务": ["arena_sweep"], "委托上限": 1}], None)
         self.assertEqual(args.replay_time.weekday(), 0)
 
-    def test_attempts_are_read_from_pixels(self):
-        # 实测 34 和 22 的白色笔画，以及模拟的单位数和遮挡。
-        for expected, line in (
-            (34, (2568, 7692, 7182, 6342, 7164, 4092, 1064, 512, 1920, 1776, 1596, 7964, 8188, 3820, 1024)),
-            (22, (16, 6680, 7742, 7942, 6622, 6396, 6268, 0, 6168, 7740, 7982, 7558, 6364, 6268, 32)),
-            (6, (512, 4088, 8190, 7398, 6342, 8140, 4044, 1024)),
-            (0, (784, 8184, 7676, 6188, 6668, 8188, 4092, 32)),
-            (None, ()), (None, (8191, 8191, 8191, 8191, 8191, 8191, 8191)),
-        ):
-            frame = bytearray(WIDTH * 382 * 3)
-            for x, col in enumerate(line, 661 - len(line)):
-                for y in range(14):
-                    if col & (1 << y):
-                        pos = ((322 + y) * WIDTH + x + round((7 - y) / 4)) * 3
-                        frame[pos:pos + 3] = b"\xff" * 3
-            self.assertEqual(attempts_left(frame), expected)
+    def test_ignores_attempts_and_unselected_unreadable_boss(self):
+        with Images():
+            frame = bytearray(Vision(DEFAULT_FRAMES).read(58))
+            self.assertEqual(read_arena(frame), FIRST)
+            for y in range(320, 340):
+                start = (y * WIDTH + 540) * 3
+                frame[start:start + 140 * 3] = b"\xff" * (140 * 3)
+            self.assertEqual(read_arena(frame), FIRST)
+            for y in range(130, 161):
+                start = (y * WIDTH + 123) * 3
+                frame[start:start + 33 * 3] = bytes(33 * 3)
+            self.assertEqual(read_arena(frame).target(), 0)
+            self.assertIsNone(read_arena(frame).progress[1])
 
     def test_limits_and_verification(self):
         self.assertIsNone(LAST.target())
-        self.assertIsNone(replace(FIRST, left=0).target())
+        self.assertIsNone(replace(LAST, enabled=True).target())
+        self.assertEqual(replace(FIRST, selected=2).target(), 2)
         self.assertEqual(replace(FIRST, progress=((5, 6), (4, 6), (0, 5))).target(), 1)
         self.assertEqual(replace(FIRST, progress=((6, 6), (5, 6), (3, 5))).target(), 2)
-        after = Arena(10, 0, ((2, 6), (0, 6), (0, 5)), True)
-        self.assertTrue(FIRST.verified(after))
-        for wrong in (FIRST, replace(after, left=9), replace(after, left=13),
-                      Arena(10, 1, ((0, 6), (2, 6), (0, 5)), True),
-                      Arena(6, 0, ((6, 6), (0, 6), (0, 5)), False)):
+        self.assertTrue(FIRST.verified(Arena(0, ((2, 6), (0, 6), (0, 5)), True)))
+        for wrong in (FIRST, Arena(1, ((0, 6), (2, 6), (0, 5)), True),
+                      Arena(0, ((6, 6), (0, 6), (0, 5)), False),
+                      Arena(0, ((1, 5), (0, 6), (0, 5)), True)):
             self.assertFalse(FIRST.verified(wrong))
+
 
     def simulate(self, states):
         d = self.daily
@@ -109,11 +107,10 @@ class ArenaTests(unittest.TestCase):
         return clicks
 
     def test_repeat_then_switch_boss_and_stop_at_highest(self):
-        start = replace(FIRST, left=22)
-        a = Arena(20, 0, ((2, 6), (0, 6), (0, 5)), True)
-        b = Arena(17, 0, ((5, 6), (0, 6), (0, 5)), False)
-        c = Arena(12, 1, ((5, 6), (5, 6), (0, 5)), False)
-        clicks = self.simulate([start, "result", a, "result", "unlock", b, replace(b, selected=1, enabled=True),
+        a = Arena(0, ((2, 6), (0, 6), (0, 5)), True)
+        b = Arena(0, ((5, 6), (0, 6), (0, 5)), False)
+        c = Arena(1, ((5, 6), (5, 6), (0, 5)), False)
+        clicks = self.simulate([FIRST, "result", a, "result", "unlock", b, replace(b, selected=1, enabled=True),
                                 "unlock", c, replace(c, selected=2, enabled=True), "result", LAST, "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, SWEEP, CONFIRM_RESULT, DISMISS_UNLOCK,
@@ -121,8 +118,8 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(self.daily.results["arena_sweep"], "已完成")
 
     def test_mismatch_never_retries(self):
-        clicks = self.simulate([FIRST, "result", replace(FIRST, left=11)])
-        with self.assertRaisesRegex(RuntimeError, "进度变化一致"):
+        clicks = self.simulate([FIRST, "result", FIRST])
+        with self.assertRaisesRegex(RuntimeError, "本次战场首领进度增加"):
             self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT])
         self.assertEqual(self.daily.results["arena_sweep"], "待核对")
@@ -132,6 +129,19 @@ class ArenaTests(unittest.TestCase):
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [MAIN])
         self.assertEqual(self.daily.results["arena_sweep"], "已跳过")
+        self.assertFalse(self.daily.resource_attempted)
+
+    def test_disabled_after_progress_returns_without_retry(self):
+        after = Arena(0, ((2, 6), (0, 6), (0, 5)), False)
+        clicks = self.simulate([FIRST, "result", after, "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "部分完成")
+
+    def test_highest_difficulty_never_clicks_even_when_lit(self):
+        clicks = self.simulate([replace(LAST, enabled=True), "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [MAIN])
         self.assertFalse(self.daily.resource_attempted)
 
     def test_missing_entry_returns_home(self):
@@ -170,9 +180,9 @@ class ArenaTests(unittest.TestCase):
                 self.assertEqual(preview_action(vision, vision.read(n), {"arena_sweep"}).point, target)
             frames = [vision.read(n) for n in range(58, 65)]
             pages = [read_arena(frames[i]) for i in (0, 2, 4, 5, 6)]
-            self.assertEqual([page.left for page in pages], [36, 34, 31, 26, 22])
+            self.assertEqual(pages[0], FIRST)
             self.assertEqual([page.target() for page in pages], [0, 0, 1, 2, None])
-            self.assertEqual(pages[-1], replace(LAST, left=22))
+            self.assertEqual(pages[-1], LAST)
             for before, after in zip(pages, pages[1:]):
                 self.assertTrue(before.verified(after))
             for frame, point in zip(frames, (SWEEP, CONFIRM_RESULT, SWEEP, DISMISS_UNLOCK, SWEEP, SWEEP, MAIN)):
