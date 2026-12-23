@@ -40,11 +40,19 @@ def check_samples(vision):
              and vision.has(samples[53], "work_notice_clear")),
         56: arena_card(vision.read(56)) == (339, 297),
         57: arena_card(vision.read(57)) == (550, 297),
-        "61a": read_arena(vision.read("61a")) == Arena(0, ((5, 6), (0, 6), (0, 5)), False),
-        "62a": read_arena(vision.read("62a")) == Arena(1, ((5, 6), (1, 6), (0, 5)), False),
         69: exhausted_cards(samples[69]) == 0 and vision.reduce_available(samples[69]),
         73: exhausted_cards(samples[73]) == 3 and not vision.reduce_available(samples[73]),
     })
+    for number, expected, target in (
+        ("60a", Arena(0, (40, 0, 0), True), 0),
+        ("61a", Arena(0, (49, 0, 0), False), 1),
+        ("61b", Arena(0, (49, 10, 0), False), 1),
+        ("62a", Arena(1, (51, 10, 0), False), 1),
+        ("63a", Arena(2, (51, 10, 35), True), 2),
+        ("63b", Arena(2, (51, 10, 47), False), 1),
+    ):
+        state = read_arena(vision.read(number))
+        checks[number] = state == expected and state.target() == target
     previous = None
     for number, target in ((58, 0), (60, 0), (62, 1), (63, 2), (64, None)):
         state = read_arena(vision.read(number))

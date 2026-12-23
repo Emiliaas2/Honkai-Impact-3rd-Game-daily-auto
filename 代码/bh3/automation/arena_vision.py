@@ -64,36 +64,37 @@ def _cyan(rgb):
     return r < 130 and g > 170 and b > 210
 
 
-# 左侧三张卡片的分母。选中框会使进度环变大并向右移动约两像素。
-DENOMINATORS = {
-    6: ((0, 256, 960, 124, 22, 256, 1020, 1788, 1900, 1004, 704, 0),
-        (256, 960, 764, 60, 0, 488, 1020, 868, 1004, 704, 0, 0),
-        (256, 960, 124, 22, 0, 508, 1020, 822, 1004, 228, 0, 0),
-        (0, 256, 1984, 764, 28, 256, 1000, 1788, 1644, 1996, 728, 0)),
-    5: ((0, 896, 744, 60, 0, 264, 1916, 1596, 2028, 736, 0, 0),
-        (0, 1280, 1984, 760, 60, 0, 1896, 1656, 1144, 2024, 1984, 0),
-        (256, 960, 764, 60, 256, 812, 1660, 1852, 1004, 736, 0, 0)),
-}
+# 五档和六档的进度环每格分别占 12 点和 10 点。选中前后边缘有少量偏差。
+RING_SIZE = 60
+RING_LEVELS = (0, 10, 12, 20, 24, 30, 36, 40, 48, 50, 60)
+TOLERANCE = 2
+SWEEP_MAX = 40 + TOLERANCE  # 可减负最多 4/6，最高难度至少 4/5。
 
 
 def _progress(image, row, active):
+    # 从十二点顺时针沿环采样，避开中间数字。选中框会使环变大并右移。
     x, y = (140 if active else 138), (87, 145, 203)[row]
-    line = columns(image, x - 1, y - 6, 12, 12, True, threshold=170)
-    error, total = min((sum((a ^ b).bit_count() for a, b in zip(line, glyph)), n)
-                       for n, variants in DENOMINATORS.items() for glyph in variants)
-    if error > 13:
-        return None
-    # 从十二点顺时针采样。每格至少十个点，拒绝动画中或被遮挡的非连续进度。
     radius = 13 if active else 12.4
     arc = []
-    for i in range(60):
-        angle = tau * i / 60
+    blues = []
+    unknown = 0
+    for i in range(RING_SIZE):
+        angle = tau * i / RING_SIZE
         r, g, b = _rgb(image, round(x + radius * sin(angle)), round(y - radius * cos(angle)))
-        arc.append(r > 150 and g > 110 and b < 110)
-    done = round(sum(arc) * total / 60)
-    if sum(lit != (i < 60 * done / total) for i, lit in enumerate(arc)) > 3:
+        lit = r > 150 and g > 110 and b < 110
+        arc.append(lit)
+        blues.append(b)
+        if not lit and not (r < 110 and g < 110 and 40 <= b <= 175):
+            unknown += 1
+    # 空环也必须有暗色环底。排除遮挡、断开的黄弧和两档之间的过渡画面。
+    count = sum(arc)
+    if count <= TOLERANCE and max(blues) - min(blues) < 10:
         return None
-    return done, total
+    if unknown > 3 or min(abs(count - level) for level in RING_LEVELS) > TOLERANCE:
+        return None
+    if sum(lit != (i < count) for i, lit in enumerate(arc)) > 3:
+        return None
+    return count
 
 
 def _selected_boss(image):
@@ -112,24 +113,27 @@ def arena_page(image):
 @dataclass(frozen=True)
 class Arena:
     selected: int
-    progress: tuple[tuple[int, int] | None, ...]
+    progress: tuple[int | None, ...]  # 各首领环上亮黄的采样点数
     enabled: bool
 
     def target(self):
         # 优先处理当前首领。其他卡片暂时读不清，不影响已选首领减负。
         available = [row for row, item in enumerate(self.progress)
-                     if item is not None and item[0] < item[1] - 1]
+                     if item is not None and item <= SWEEP_MAX]
         if self.selected in available:
             return self.selected
         return available[0] if available else None
 
+    def same_progress(self, other, row):
+        a, b = self.progress[row], other.progress[row]
+        return a is not None and b is not None and abs(a - b) <= 2 * TOLERANCE
+
     def verified(self, after):
         before = self.progress[self.selected]
         current = after.progress[self.selected]
-        if not before or not current:
-            return False
-        done, total = before
-        return current[1] == total and done < current[0] < total
+        # 排除两帧的采样误差后，至少推进一格。减负不能打通最后一档。
+        return (before is not None and current is not None and before <= SWEEP_MAX
+                and current - before >= 10 - 2 * TOLERANCE and current <= 50 + TOLERANCE)
 
 
 def read_arena(image):

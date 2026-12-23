@@ -20,8 +20,9 @@ from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import Images, WIDTH
 
 
-FIRST = Arena(0, ((0, 6), (0, 6), (0, 5)), True)
-LAST = Arena(0, ((5, 6), (5, 6), (4, 5)), False)
+FIRST = Arena(0, (0, 0, 0), True)
+LAST = Arena(0, (49, 51, 48), False)
+ARENA_BRANCHES = {"60a", "61a", "61b", "62a", "63a", "63b"}
 
 
 class ArenaTests(unittest.TestCase):
@@ -66,14 +67,44 @@ class ArenaTests(unittest.TestCase):
         self.assertIsNone(LAST.target())
         self.assertIsNone(replace(LAST, enabled=True).target())
         self.assertEqual(replace(FIRST, selected=2).target(), 2)
-        self.assertEqual(replace(FIRST, progress=((5, 6), (4, 6), (0, 5))).target(), 1)
-        self.assertEqual(replace(FIRST, progress=((6, 6), (5, 6), (3, 5))).target(), 2)
-        self.assertTrue(FIRST.verified(Arena(0, ((2, 6), (0, 6), (0, 5)), True)))
-        for wrong in (FIRST, Arena(1, ((0, 6), (2, 6), (0, 5)), True),
-                      Arena(0, ((6, 6), (0, 6), (0, 5)), False),
-                      Arena(0, ((1, 5), (0, 6), (0, 5)), True)):
+        self.assertEqual(replace(FIRST, progress=(50, 40, 0)).target(), 1)
+        self.assertEqual(replace(FIRST, progress=(60, 50, 36)).target(), 2)
+        self.assertTrue(FIRST.verified(Arena(0, (20, 0, 0), True)))
+        for wrong in (FIRST, Arena(1, (0, 20, 0), True), Arena(0, (60, 0, 0), False),
+                      Arena(0, (2, 0, 0), True), Arena(1, (None, 0, 0), True)):
             self.assertFalse(FIRST.verified(wrong))
 
+    def test_unselected_ring_without_digits_still_targets_second_boss(self):
+        with Images(), patch.object(Daily, "arena_open", return_value=True):
+            vision = Vision(DEFAULT_FRAMES)
+            for number in ("61b", "63b"):
+                frame = vision.read(number)
+                self.assertEqual(read_arena(frame).progress[1], 10)
+                self.assertEqual(preview_action(vision, frame, {"arena_sweep"}).point, BOSSES[1])
+            for before, after in (("60a", "61a"), ("63a", "63b")):
+                frame = vision.read(before)
+                self.assertEqual(preview_action(vision, frame, {"arena_sweep"}).point, SWEEP)
+                self.assertTrue(read_arena(frame).verified(read_arena(vision.read(after))))
+
+    def test_obscured_selected_ring_is_not_empty(self):
+        with Images():
+            frame = bytearray(Vision(DEFAULT_FRAMES).read("60a"))
+        for fill in (bytes(3), frame[:3]):
+            for y in range(72, 103):
+                start = (y * WIDTH + 123) * 3
+                frame[start:start + 33 * 3] = fill * 33
+            self.assertTrue(arena_page(frame))
+            self.assertIsNone(read_arena(frame))
+
+    def test_switch_to_second_boss_with_existing_progress(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            first, second = (read_arena(vision.read(n)) for n in ("61b", "62a"))
+        clicks = self.simulate([first, second, "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [BOSSES[1], MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+        self.assertFalse(self.daily.resource_attempted)
 
     def simulate(self, states):
         d = self.daily
@@ -107,9 +138,9 @@ class ArenaTests(unittest.TestCase):
         return clicks
 
     def test_repeat_then_switch_boss_and_stop_at_highest(self):
-        a = Arena(0, ((2, 6), (0, 6), (0, 5)), True)
-        b = Arena(0, ((5, 6), (0, 6), (0, 5)), False)
-        c = Arena(1, ((5, 6), (5, 6), (0, 5)), False)
+        a = Arena(0, (20, 0, 0), True)
+        b = Arena(0, (49, 0, 0), False)
+        c = Arena(1, (51, 49, 0), False)
         clicks = self.simulate([FIRST, "result", a, "result", "unlock", b, replace(b, selected=1, enabled=True),
                                 "unlock", c, replace(c, selected=2, enabled=True), "result", LAST, "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
@@ -132,7 +163,7 @@ class ArenaTests(unittest.TestCase):
         self.assertFalse(self.daily.resource_attempted)
 
     def test_disabled_after_progress_returns_without_retry(self):
-        after = Arena(0, ((2, 6), (0, 6), (0, 5)), False)
+        after = Arena(0, (20, 0, 0), False)
         clicks = self.simulate([FIRST, "result", after, "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, MAIN])
@@ -190,7 +221,7 @@ class ArenaTests(unittest.TestCase):
     def test_other_pages_do_not_match(self):
         with Images():
             vision = Vision(DEFAULT_FRAMES)
-            for n in vision.files.keys() - set(range(58, 65)) - {"61a", "62a"}:
+            for n in vision.files.keys() - set(range(58, 65)) - ARENA_BRANCHES:
                 image = vision.read(n)
                 self.assertFalse(arena_page(image) or arena_result(image) or arena_unlock(image), n)
                 if n in (65, 66, 67):

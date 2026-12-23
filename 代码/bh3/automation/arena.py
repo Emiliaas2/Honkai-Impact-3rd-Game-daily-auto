@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from .arena_vision import arena_card, arena_page, arena_result, arena_unlock, read_arena
+from .arena_vision import RING_SIZE, arena_card, arena_page, arena_result, arena_unlock, read_arena
 from .targets import MAIN
 from .vision import RECOMMEND_HOME
 
@@ -65,8 +65,8 @@ class ArenaTasks:
         sweeps = 0
         result = "已完成"
         while True:
-            progress = "、".join(f"{p[0]}/{p[1]}" if p else "未识别" for p in state.progress)
-            self.log(f"记忆战场 · 首领进度 {progress}", flush=True)
+            progress = "、".join(f"{p / RING_SIZE:.0%}" if p is not None else "未识别" for p in state.progress)
+            self.log(f"记忆战场 · 首领黄环占比 {progress}", flush=True)
             row = state.target()
             if row is None:
                 if None in state.progress:
@@ -76,12 +76,17 @@ class ArenaTasks:
                     reason = "各首领均已到达最高难度。"
                 break
             if row != state.selected:
-                self.tap(f"选择战场首领 {row + 1}", BOSSES[row], lambda im: read_arena(im) == state)
+                def selectable(im):
+                    current = read_arena(im)
+                    return (current is not None and current.selected == state.selected
+                            and current.target() == row and state.same_progress(current, row))
+
+                self.tap(f"选择战场首领 {row + 1}", BOSSES[row], selectable)
 
                 def switched(im):
                     current = read_arena(im)
                     return (current is not None and current.selected == row
-                            and current.progress[row] == state.progress[row])
+                            and current.target() == row and state.same_progress(current, row))
 
                 _, frame = self.wait("战场切换首领", switched, stable_for=0.65)
                 state = read_arena(frame)
@@ -93,7 +98,7 @@ class ArenaTasks:
             def ready(im):
                 current = read_arena(im)
                 return (current is not None and current.enabled and current.selected == row
-                        and current.progress[row] == state.progress[row])
+                        and current.target() == row and state.same_progress(current, row))
 
             if not self.confirm_resource(f"战场减负 · 首领 {row + 1}", ready, SWEEP, None):
                 result = "部分完成" if sweeps else "已跳过"

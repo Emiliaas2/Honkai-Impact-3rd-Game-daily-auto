@@ -97,11 +97,15 @@ FIXTURES = {
     58: (arena_page, "第一位首领", SWEEP),
     59: (arena_result, "战场结算确定", CONFIRM_RESULT),
     60: (arena_page, "第一位首领继续减负", SWEEP),
+    "60a": (arena_page, "第一位首领最后一次减负", SWEEP),
     61: (arena_unlock, "关闭难度开启提示", DISMISS_UNLOCK),
     "61a": (arena_page, "首领达到上限，选择第二位首领", BOSSES[1]),
+    "61b": (arena_page, "选择已有进度的第二位首领", BOSSES[1]),
     62: (arena_page, "第二位首领", SWEEP),
     "62a": (arena_page, "今日减负完成，返回舰桥", MAIN),
     63: (arena_page, "第三位首领", SWEEP),
+    "63a": (arena_page, "第三位首领最后一次减负", SWEEP),
+    "63b": (arena_page, "第三位首领达到上限，切回第二位", BOSSES[1]),
     64: (arena_page, "战场减负完成", MAIN),
     65: ("recommend", "材料远征", RECOMMEND_MATERIAL_POINT),
     66: ("recommend_no_material", "推荐页返回舰桥", RECOMMEND_HOME),
@@ -177,7 +181,7 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b、61a、62a）")
+        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b、60a、61a、61b、62a、63a、63b）")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):
