@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from bh3.automation.daily import Daily
 from bh3.automation.expedition import Reading, read_expedition
 from bh3.automation.targets import F8, F9, LOGIN_TIMEOUT
-from bh3.automation.vision import Vision, WEEKLY_TITLE
+from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
 from bh3.windows.win32 import Images
@@ -211,6 +211,7 @@ class DailyTests(unittest.TestCase):
             ([bonus, popup], [(643, 274), (340, 289)]),
             ([popup], [(340, 289)]),
             ([claim, reward], [(396, 350), (340, 289)]),
+            ([claim, reward, self.vision.read("08a")], [(396, 350), (340, 289), (235, 25)]),
         ):
             daily = self.daily("month")
             daily.args.resume = start[0] != claim
@@ -249,22 +250,24 @@ class DailyTests(unittest.TestCase):
         self.assertEqual(daily.results["month"], "中止")
         self.assertEqual([c.args[1] for c in daily.tap.call_args_list], [(643, 274), (340, 289)])
 
+    def test_weekly_settlement_requires_title_and_reward_row(self):
+        for number in self.vision.files:
+            image = self.vision.read(number)
+            weekly = number in (8, "08a")
+            self.assertEqual(self.vision.page(image, "weekly_settlement"), weekly, number)
+            if weekly:
+                for top, bottom in ((59, 88), (297, 317)):
+                    masked = bytearray(image)
+                    masked[top * 680 * 3:bottom * 680 * 3] = bytes((bottom - top) * 680 * 3)
+                    self.assertFalse(self.vision.page(masked, "weekly_settlement"), (number, top))
+
     def test_weekly_settlement_in_login_flow(self):
-        bridge, event = self.vision.read(10), self.vision.read(9)
-        weekly = bytearray(len(bridge))
-        for row, mask in enumerate(WEEKLY_TITLE):
-            for x in range(80):
-                if mask & (1 << x):
-                    offset = ((62 + 2 * row) * 680 + 262 + 2 * x) * 3
-                    weekly[offset:offset + 3] = bytes((255, 255, 255))
-        self.assertFalse(self.vision.page(weekly, "weekly_settlement"))
-        for y in range(302, 313):
-            offset = (y * 680 + 70) * 3
-            weekly[offset:offset + 150] = bytes((0, 180, 240)) * 50
-        self.assertTrue(self.vision.page(weekly, "weekly_settlement"))
+        weekly, three_rewards, event, bridge = map(self.vision.read, (8, "08a", 9, 10))
         for frames, points in (
             ([weekly, event, bridge], [(235, 25), (658, 20)]),
             ([weekly, bridge], [(235, 25)]),
+            ([three_rewards, event, bridge], [(235, 25), (658, 20)]),
+            ([three_rewards, bridge], [(235, 25)]),
             ([event, bridge], [(658, 20)]),
             ([bridge], []),
         ):

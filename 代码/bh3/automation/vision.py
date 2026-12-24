@@ -214,14 +214,19 @@ WEEKLY_TITLE = (
 
 
 def weekly_settlement(image):
-    # 先检查左下角黄色「结算奖励」，排除普通舰桥和活动弹窗。
-    gold = 0
-    for y in range(300, 315, 2):
-        for x in range(70, 124, 2):
+    # 奖励行整体居中，三项和四项奖励的「结算奖励」相差约 61 像素。
+    # 在左半行滑动 54 像素宽的窗口，避免把分散在各道具旁的黄色乘号累加。
+    columns = []
+    for x in range(0, WIDTH // 2, 2):
+        gold = 0
+        for y in range(300, 315, 2):
             i = (y * WIDTH + x) * 3
             b, g, r = image[i:i + 3]
             gold += r > 160 and g > 105 and b < 80
-    if gold < 24:
+        columns.append(gold)
+        if sum(columns[-27:]) >= 24:
+            break
+    else:
         return False
     for dx in (0, -1, 1):
         for dy in (0, -1, 1):

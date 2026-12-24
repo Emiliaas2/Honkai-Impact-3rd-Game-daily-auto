@@ -16,6 +16,8 @@ def check_samples(vision):
         "06a": preview_action(vision, vision.read("06a"), {"month"}).point == (643, 274),
         "06b": preview_action(vision, vision.read("06b"), {"month"}).point == (340, 289),
         7: vision.benefit_state(samples[7], "month") == "done",
+        8: preview_action(vision, vision.read(8), {"early_tasks"}).point == (235, 25),
+        "08a": preview_action(vision, vision.read("08a"), {"early_tasks"}).point == (235, 25),
         19: commissions_left(vision.read(16)) is None and commissions_left(samples[19]) == 2,
         31: vision.page(samples[31], "contribution"),
         39: vision.page(samples[39], "expedition") and before == Reading(240, 480),
