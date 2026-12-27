@@ -28,6 +28,29 @@ class SafetyTests(unittest.TestCase):
         self.args = SimpleNamespace(debug=False, run=True, no_history=True, live_events=False,
                                     output=self.root, launch_game=True, game_settings=None, wait=0)
 
+    @patch("bh3.automation.interaction.time")
+    @patch("bh3.automation.interaction.uniform")
+    def test_post_click_delay_and_log(self, uniform, clock):
+        def advance(seconds):
+            clock.monotonic.return_value += seconds
+
+        clock.sleep.side_effect = advance
+        for debug, delay in ((False, 1.0), (True, 2.0)):
+            with self.subTest(debug=debug):
+                clock.monotonic.return_value = 0.0
+                uniform.reset_mock()
+                uniform.return_value = delay
+                args = SimpleNamespace(steps=["early_tasks"], debug=debug)
+                action = Interaction(None, self.game, self.root, args, Mock())
+                action.wait = Mock(return_value=(0, b"frame"))
+                action.wait_key = Mock()
+                action.check_stop = Mock()
+                action.tap("舰桥 任务", (34, 63), lambda _: True)
+                uniform.assert_called_once_with(1, 2)
+                self.assertAlmostEqual(clock.monotonic.return_value, delay)
+                action.trace.record.assert_called_with("已点击", "舰桥 任务", point=(34, 63),
+                                                       点击后等待毫秒=round(delay * 1000))
+
     @patch("bh3.storage.debug_trace.datetime")
     def test_record_names_with_ascii_only_time_format(self, clock):
         def format_time(pattern):

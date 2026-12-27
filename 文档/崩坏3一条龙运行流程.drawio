@@ -2085,7 +2085,7 @@
         <mxCell id="recovery-15" parent="1" value="同一判断至少连续两次命中，&lt;br&gt;点击前再抓一帧复核。部分页&lt;br&gt;面另有稳定等待。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#FFFFFF;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
           <mxGeometry x="275" y="308" width="251" height="96" as="geometry" />
         </mxCell>
-        <mxCell id="recovery-16" parent="1" value="每次点击后随机等待 2–4 秒，&lt;br&gt;再检查下一页或结算结果。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F6F9FC;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
+        <mxCell id="recovery-16" parent="1" value="每次点击后随机等待 1–2 秒，&lt;br&gt;再检查下一页或结算结果。" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#F6F9FC;strokeColor=#D7E1EA;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#13263A;fontStyle=0;">
           <mxGeometry x="558" y="308" width="332" height="96" as="geometry" />
         </mxCell>
         <mxCell id="recovery-17" parent="1" value="按分支继续" vertex="1" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;spacingLeft=10;spacingRight=10;fillColor=#EBF6EF;strokeColor=#CADFD0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#176449;fontStyle=0;">

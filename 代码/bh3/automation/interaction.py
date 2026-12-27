@@ -145,7 +145,7 @@ class Interaction:
                 time.sleep(0.18)
             else:
                 break
-        delay = uniform(2, 4)
+        delay = uniform(1, 2)
         if self.trace:
             detail = {"按压毫秒": round(hold * 1000)} if hold else {}
             self.trace.record("已点击", label, point=point, 点击后等待毫秒=round(delay * 1000), **detail)
