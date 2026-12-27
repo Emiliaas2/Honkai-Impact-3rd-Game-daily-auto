@@ -46,7 +46,7 @@ def _inspect(path, cutoff):
     last_event = None
     for entry in TraceReader(path).iter_entries(strict=True):
         last_event = entry.get("事件")
-        if entry.get("结果") == "待核对":
+        if entry.get("结果") in ("待核对", "失败"):
             return None
         if last_event == "准备确认资源":
             task = entry.get("任务键")

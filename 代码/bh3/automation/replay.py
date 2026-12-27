@@ -7,6 +7,7 @@ from bh3.storage.run_history import RunProgress, TraceReader, record_time
 from bh3.windows.win32 import Images
 
 from .daily import Daily
+from .interaction import WaitTimeout
 from .targets import F8, F9
 from .steps import STEP_BY_KEY, check_cancel
 
@@ -131,7 +132,7 @@ class ReplayDaily(Daily):
         if not probe and self.chunk.click is None and has_terminal_frame and self.terminal.get("事件") == "中止":
             reason = self.terminal.get("原因")
             if isinstance(reason, str) and "超时" in reason:
-                raise RuntimeError(f"等待{label}超时。最后的有效截图未通过当前判定。")
+                raise WaitTimeout(f"等待{label}超时。最后的有效截图未通过当前判定。")
         tail = self.chunk.click.get("步骤", "") if self.chunk.click else "记录结束"
         raise ReplayGap(f"等待「{label}」时缺少匹配的截图。历史下一步为「{tail}」。")
 
@@ -148,7 +149,7 @@ class ReplayDaily(Daily):
         return F9 if F9 in keys and isinstance(step, str) and step.startswith("取消 ") else F8
 
     def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
-            already_there=None):
+            already_there=None, observe=None):
         del confirmed, hold, during_login
         click = self.chunk.click
         if already_there is not None and (click is None or click.get("步骤") != label):
@@ -173,6 +174,8 @@ class ReplayDaily(Daily):
         self.position = 0
         self.cache.clear()
         self.last = None
+        if observe is not None:
+            observe(0)
 
 
 def replay_run(vision, directory, cancel_file=None):

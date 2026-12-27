@@ -62,7 +62,11 @@ class PreviewTests(unittest.TestCase):
             ("06a", {"home_gold"}, None),
             ("06b", {"month"}, (340, 289)),
             ("06b", {"home_gold"}, None),
-            (38, {"expedition_dispatch"}, None),
+            (38, {"expedition_dispatch"}, (616, 353)),
+            (39, {"expedition_dispatch"}, (616, 353)),
+            ("40a", {"expedition_dispatch"}, (446, 336)),
+            (42, {"expedition_dispatch"}, (31, 18)),
+            ("42a", {"expedition_dispatch"}, None),
         ):
             with self.subTest(number=number, keys=keys):
                 action = preview_action(self.vision, self.vision.read(number), keys)
@@ -184,7 +188,7 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(struct.unpack(">II", stream.read(8)), (WIDTH, HEIGHT))
 
     def test_missing_readings_or_button_edges_never_authorize_spending(self):
-        for task, numbers in (("commissions", (16, 17, 21)), ("expedition_dispatch", (38, 40)),
+        for task, numbers in (("commissions", (16, 17, 21)), ("expedition_dispatch", (40,)),
                               ("material_sweep", (70,))):
             for number in numbers:
                 with self.subTest(number=number):

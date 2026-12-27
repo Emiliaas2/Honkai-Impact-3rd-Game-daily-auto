@@ -10,6 +10,10 @@ from .targets import BRIDGE, CONFIRM, ESC, F7, F8, F9, LEFT_MOUSE
 from .vision import login_preview, yellow
 
 
+class WaitTimeout(RuntimeError):
+    """等待界面超时，与用户停止、窗口关闭等中断区分。"""
+
+
 class Interaction:
     log = staticmethod(print)
 
@@ -98,10 +102,10 @@ class Interaction:
                 return current, frame
             previous = current
             time.sleep(0.22)
-        raise RuntimeError(f"等待{label}超时。")
+        raise WaitTimeout(f"等待{label}超时。")
 
     def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
-            already_there=None):
+            already_there=None, observe=None):
         guards = (condition, already_there) if already_there is not None else (condition,)
         branch, frame = self.wait(label, *guards, during_login=during_login)
         if branch == 1:
@@ -151,6 +155,9 @@ class Interaction:
             self.trace.record("已点击", label, point=point, 点击后等待毫秒=round(delay * 1000), **detail)
         self.log(f"点击 {label}", flush=True)
         deadline = self.running_time() + delay
+        if observe is not None:
+            # 从点击后立即等待短暂的结果提示。即使提前匹配，也要等满点击间隔。
+            observe(delay)
         while (remaining := deadline - self.running_time()) > 0:
             self.check_stop()
             try:
@@ -207,13 +214,13 @@ class Interaction:
                 self.trace.record("指向目标", label, frame, point)
             self.log(f"鼠标已移到 {label}，按 F8 点击。", flush=True)
 
-    def confirm_resource(self, label, condition, point, cancel):
+    def confirm_resource(self, label, condition, point, cancel, *, observe=None):
         def ready(image):
             # 没有确认框的直接消耗按钮由调用方校验其启用状态。
             return condition(image) and (cancel is None or yellow(image, (point[0] + 35, point[1])))
 
         if not self.single_step:
-            self.tap("自动确认 " + label, point, ready, spends=True)
+            self.tap("自动确认 " + label, point, ready, spends=True, observe=observe)
             return True
 
         _, frame = self.wait(label, condition)
@@ -230,7 +237,7 @@ class Interaction:
             elif self.trace:
                 self.trace.record("取消资源操作", label, frame)
             return False
-        self.tap(label, point, ready, confirmed=True, spends=True)
+        self.tap(label, point, ready, confirmed=True, spends=True, observe=observe)
         return True
 
     def bridge(self, entry):

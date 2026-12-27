@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
-from bh3.automation.expedition import Reading, read_expedition
+from bh3.automation.expedition import expedition_buttons
 from bh3.automation.targets import F7, F8, F9, LOGIN_TIMEOUT
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
@@ -90,15 +90,12 @@ class DailyTests(unittest.TestCase):
             daily.execute_step("work_dispatch", daily.work_dispatch)
         self.assertEqual(daily.results["work_dispatch"], "待核对")
 
-    def test_expedition_samples(self):
-        before, after = map(read_expedition, (self.before, self.after))
-        self.assertEqual(before, Reading(240, 480))
-        self.assertEqual(after, Reading(208, 480))
-        self.assertEqual(before.spent(after), 32)
-        self.assertIsNone(after.spent(before))
-        self.assertIsNone(before.spent(before))
-        self.assertEqual(before.spent(Reading(0, 480)), 240)
-        self.assertIsNone(before.spent(Reading(208, 490)))
+    def test_expedition_buttons_and_success_banner(self):
+        for frame, new, active in ((self.before, 4, 0), (self.after, 0, 4), (self.vision.read(41), 0, 1)):
+            self.assertEqual(expedition_buttons(self.vision, frame, "expedition_new"), new)
+            self.assertEqual(expedition_buttons(self.vision, frame, "expedition_active"), active)
+        for n in self.vision.files:
+            self.assertEqual(self.vision.has(self.vision.read(n), "expedition_success"), n == "42a", n)
 
     def test_resource_button_guards_in_both_modes(self):
         daily = self.daily("commissions")
@@ -151,53 +148,114 @@ class DailyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Esc"):
                 daily.check_stop()
 
-    def test_unreadable_expedition_does_not_spend(self):
-        for x, y, width, height in ((346, 15, 68, 11), (335, 62, 6, 10)):
-            covered = bytearray(self.before)
-            for row in range(y, y + height):
-                start = (row * 680 + x) * 3
-                covered[start:start + width * 3] = bytes(width * 3)
-            self.assertEqual(read_expedition(covered), Reading(240, 480) if y == 15 else None)
+    def expedition_run(self, result, *, before=None, expected="已完成"):
+        window = Mock()
+        window.capture.return_value = self.before if before is None else before
+        daily = Daily(self.vision, window, None, SimpleNamespace(steps=["expedition_dispatch"]), Mock())
+        daily.log = Mock()
+        frames = iter([self.vision.read("40a"), result])
+        clicks = []
 
-        # 38 号仅保留派遣按钮和页面特征，读数已遮挡。
-        frame = self.vision.read(38)
-        self.assertIsNone(read_expedition(frame))
+        def click(point, **kwargs):
+            clicks.append(clock.monotonic())
+            frame = next(frames)
+            if isinstance(frame, Exception) or callable(frame):
+                window.capture.side_effect = frame
+            else:
+                window.capture.return_value = frame
+
+        window.click.side_effect = click
+        with patch("bh3.automation.interaction.time") as clock, \
+                patch("bh3.automation.interaction.uniform", return_value=1.0), \
+                patch("bh3.automation.interaction.pressed", return_value=False):
+            clock.monotonic.return_value = 0.0
+
+            def advance(seconds):
+                clock.monotonic.return_value += seconds
+
+            clock.sleep.side_effect = advance
+            try:
+                daily.execute_step("expedition_dispatch", daily.expedition_dispatch)
+            finally:
+                self.assertEqual([call.args[0] for call in window.click.call_args_list],
+                                 [(616, 353), (446, 336)])
+                self.assertEqual(daily.trace.record.call_args.args[0], "任务结果")
+                self.assertEqual(daily.results["expedition_dispatch"], expected)
+            self.assertGreaterEqual(clock.monotonic() - clicks[-1], 1.0 - 1e-9)
+        return daily
+
+    def test_expedition_succeeds_without_numeric_readings(self):
+        for n in (42, "42a"):
+            with self.subTest(n=n):
+                daily = self.expedition_run(self.vision.read(n))
+                self.assertEqual(daily.results["expedition_dispatch"], "已完成")
+                self.assertIn("远征中" if n == 42 else "远征成功", daily.trace.record.call_args.kwargs["原因"])
+
+    def test_expedition_brief_banner_during_delay(self):
+        banner = self.vision.read("42a")
+        for hits in (1, 2):
+            with self.subTest(hits=hits):
+                frames = iter([banner] * hits)
+
+                def capture():
+                    return next(frames, self.before)
+
+                if hits == 1:
+                    with self.assertRaisesRegex(RuntimeError, "远征派遣失败"):
+                        self.expedition_run(capture, expected="失败")
+                else:
+                    daily = self.expedition_run(capture)
+                    matches = [call.args for call in daily.trace.record.call_args_list
+                               if call.args[:2] == ("界面匹配", "远征派遣结果")]
+                    self.assertEqual(len(matches), 1)
+                    self.assertIs(matches[0][2], banner)
+
+    def test_expedition_missing_success_fails_without_retry(self):
+        for n in (39, "40a"):
+            with self.subTest(n=n), self.assertRaisesRegex(RuntimeError, "远征派遣失败"):
+                self.expedition_run(self.vision.read(n), expected="失败")
+
+    def test_expedition_banner_across_delay_boundary(self):
+        # 0.88 和 1.10 秒各出现一次，跨过 1 秒点击间隔仍是连续两帧。
+        frames = iter([self.before] * 4 + [self.vision.read("42a")] * 2)
+        self.expedition_run(lambda: next(frames, self.before))
+
+    def test_expedition_focus_loss_breaks_banner_streak(self):
+        banner = self.vision.read("42a")
+        frames = iter([banner, WindowNotReady("已切出游戏"), banner])
+
+        def capture():
+            frame = next(frames, self.before)
+            if isinstance(frame, WindowNotReady):
+                raise frame
+            return frame
+
+        with self.assertRaisesRegex(RuntimeError, "远征派遣失败"):
+            self.expedition_run(capture, expected="失败")
+
+    def test_expedition_existing_button_does_not_prove_success(self):
+        # 模拟第一行原本就在远征，其他行仍可派遣。确认后列表不变。
+        frame = bytearray(self.before)
+        for y in range(115, 150):
+            start = (680 * y + 460) * 3
+            frame[start:start + 83 * 3] = self.after[start:start + 83 * 3]
+        self.assertEqual(expedition_buttons(self.vision, frame, "expedition_active"), 1)
+        with self.assertRaisesRegex(RuntimeError, "远征派遣失败"):
+            self.expedition_run(frame, before=frame, expected="失败")
+
+    def test_expedition_stop_is_not_button_timeout(self):
+        with self.assertRaisesRegex(RuntimeError, "^已按 Esc 中止"):
+            self.expedition_run(RuntimeError("已按 Esc 中止。"), expected="待核对")
+
+    def test_expedition_debug_cancel_does_not_confirm(self):
         daily = self.daily("expedition_dispatch")
-        daily.wait = Mock(return_value=(0, frame))
-        with self.assertRaisesRegex(RuntimeError, "未点击"):
-            daily.expedition_dispatch()
-        daily.tap.assert_not_called()
-
-    def test_expedition_requires_quota_drop_with_optional_new_rows(self):
-        for increased, quota in ((False, 208), (True, 208), (True, 240), (True, 241), (True, None)):
-            with self.subTest(increased=increased, quota=quota):
-                daily = self.daily("expedition_dispatch")
-                daily.confirm_resource = Mock(return_value=True)
-                daily.v = Mock(wraps=self.vision)
-                daily.v.has.side_effect = lambda image, name, dy: (
-                    name == "expedition_new" or (increased and image is self.after and dy == 0)
-                )
-                readings = {self.before: Reading(240, 480),
-                            self.after: Reading(quota, 480) if quota is not None else None}
-
-                def wait(label, condition, **kwargs):
-                    frame = self.before if label == "远征派遣状态" else self.after
-                    if condition(frame):
-                        if frame is self.after:
-                            self.assertEqual(kwargs["stable_for"](frame), 0.45 if increased else 0.9)
-                        return 0, frame
-                    raise RuntimeError("等待超时")
-
-                daily.wait = wait
-                with patch("bh3.automation.home.read_expedition", side_effect=readings.get):
-                    if quota != 208:
-                        with self.assertRaisesRegex(RuntimeError, "待核对"):
-                            daily.expedition_dispatch()
-                    else:
-                        daily.expedition_dispatch()
-                entry = daily.trace.record.call_args.kwargs
-                self.assertEqual(entry["结果"], "已完成" if quota == 208 else "待核对")
-                self.assertIn("远征中 0 → " + str(int(increased)), entry["原因"])
+        daily.single_step = True
+        daily.wait = Mock(side_effect=[(0, self.before), (0, self.vision.read("40a"))])
+        daily.wait_key = Mock(return_value=F9)
+        daily.execute_step("expedition_dispatch", daily.expedition_dispatch)
+        self.assertEqual(daily.results["expedition_dispatch"], "已跳过")
+        self.assertEqual([call.args[1] for call in daily.tap.call_args_list], [(616, 353), (222, 336)])
+        self.assertFalse(daily.resource_attempted)
 
     def test_unselected_popups_wait_for_manual_input(self):
         for number in (2, 3, 5, 6, "06a", "06b"):

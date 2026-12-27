@@ -42,3 +42,20 @@ class TraceReaderTests(unittest.TestCase):
         progress = latest_progress(self.root)
         self.assertEqual(progress.remaining, ("home_gold",))
         self.assertEqual(progress.with_result("待核对"), ("commissions",))
+
+    def test_failed_dispatch_stays_out_of_resume_after_restart(self):
+        entries = [
+            {"事件": "本轮计划", "模式": "run", "委托上限": 1,
+             "任务": ["home_gold", "expedition_dispatch", "work_rewards"]},
+            {"事件": "任务结果", "任务键": "home_gold", "结果": "已完成"},
+            {"事件": "准备确认资源", "任务键": "expedition_dispatch"},
+            {"事件": "任务结果", "任务键": "expedition_dispatch", "结果": "失败"},
+            {"事件": "中止"},
+        ]
+        self.log.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
+        progress = latest_progress(self.root)
+        self.assertEqual(progress.with_result("失败"), ("expedition_dispatch",))
+        self.assertFalse(progress.with_result("待核对"))
+        self.assertEqual(progress.processed, 1)
+        self.assertEqual(progress.remaining, ("work_rewards",))
+        self.assertEqual(progress.finish_status(3), ("任务失败", "error"))

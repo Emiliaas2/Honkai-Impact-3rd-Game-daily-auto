@@ -138,7 +138,7 @@ class RunController:
             prompt = QMessageBox(self)
             prompt.setWindowTitle("清理记录")
             prompt.setText(f"将 {days} 天前的 {len(records)} 份记录移入回收站？约 {size:.2f} MB。")
-            prompt.setInformativeText("保留最近一次运行或调试、尚未结束和待核对的记录。可展开详情查看目录。")
+            prompt.setInformativeText("保留最近一次运行或调试的记录，以及尚未结束、含失败项或待核对项的记录。可展开详情查看目录。")
             prompt.setDetailedText("\n".join(str(record.path) for record in records))
             confirm = prompt.addButton("移入回收站", QMessageBox.ButtonRole.DestructiveRole)
             cancel = prompt.addButton("取消", QMessageBox.ButtonRole.RejectRole)
@@ -321,7 +321,11 @@ class RunController:
             self.overlay.tone = "success_text" if tone == "done" else "warning_text"
             self.overlay.update()
         else:
-            self.set_status("运行中止", "error")
+            if self.mode in ("run", "debug") and (failed := self.run_result.with_result("失败")):
+                self.set_status(*self.run_result.finish_status(self.total_steps))
+                self.stage.setText("、".join(STEP_BY_KEY[key].label for key in failed) + "失败")
+            else:
+                self.set_status("运行中止", "error")
             if self.screenshot.original.isNull():
                 self.capture_note.setText("请查看右侧日志中的中止原因。")
         if self.mode in ("run", "debug") and self.run_result.terminal and self.history_text.toolTip():

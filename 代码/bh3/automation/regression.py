@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from .arena_vision import Arena, arena_card, read_arena
-from .expedition import Reading, read_expedition
+from .expedition import expedition_buttons
 from .preview import preview_action
 from .resources import commissions_left
 from .targets import HOME_GOLD_POINT
@@ -20,7 +20,7 @@ ACTION_FRAMES = {
     "fleet_contribution": (27, 29, 30, 31),
     "home_gold": (32, 33, 34, 54),
     "expedition_rewards": (35, 36, 37),
-    "expedition_dispatch": (41,),
+    "expedition_dispatch": (38, 39, "40a", 41, 42, "42a"),
     "work_rewards": (43, 44, 45),
     "work_dispatch": (46, 47, 48, 49, 50, 51, 52, 53),
     "arena_sweep": (55, 56, 57, 58, 59, 60, "60a", 61, "61a", "61b", 62, "62a", 63, "63a", "63b", 64),
@@ -36,7 +36,7 @@ def sample_action(vision, image, number):
 
 
 def check_samples(vision):
-    before, after = (read_expedition(vision.read(n)) for n in (39, 42))
+    before, after, success = (vision.read(n) for n in (39, 42, "42a"))
     clocks_before = vision.work_clocks(vision.read(47))
     notice, dispatched = vision.read(52), vision.read(53)
     available, exhausted = vision.read(69), vision.read(73)
@@ -46,8 +46,12 @@ def check_samples(vision):
         16: commissions_left(vision.read(16)) is None,
         19: commissions_left(vision.read(19)) == 2,
         34: full_gold_icon(vision.read(34), HOME_GOLD_POINT),
-        39: before == Reading(240, 480),
-        42: after == Reading(208, 480) and before is not None and before.spent(after) == 32,
+        39: (expedition_buttons(vision, before, "expedition_new") == 4
+             and expedition_buttons(vision, before, "expedition_active") == 0),
+        42: (expedition_buttons(vision, after, "expedition_active") == 4
+             and not vision.has(after, "expedition_success")),
+        "42a": (vision.has(success, "expedition_success") and not vision.has(success, "expedition_notice_clear")
+                and expedition_buttons(vision, success, "expedition_active") == 0),
         51: vision.has(vision.read(51), "work_none"),
         52: vision.page(notice, "work") and not vision.has(notice, "work_notice_clear"),
         53: vision.work_clocks(dispatched) > clocks_before and vision.has(dispatched, "work_notice_clear"),

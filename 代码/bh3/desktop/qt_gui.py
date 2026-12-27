@@ -128,10 +128,12 @@ class DailyWindow(RunController, DailyLayout):
         result = self.run_result
         self.history_text.setVisible(result.selection is not None)
         pending = result.with_result("待核对") if result.terminal else ()
+        failed = result.with_result("失败")
         remaining = result.remaining
-        self.history_text.setText(f"已处理 {result.processed} 项 · 待核对 {len(pending)} 项 · 可续跑 {len(remaining)} 项")
+        failures = f" · 失败 {len(failed)} 项" if failed else ""
+        self.history_text.setText(f"已处理 {result.processed} 项{failures} · 待核对 {len(pending)} 项 · 可续跑 {len(remaining)} 项")
         groups = (("已完成", result.with_result("已完成")), ("已跳过", result.with_result("已跳过")),
-                  ("部分完成", result.with_result("部分完成")), ("待核对", pending), ("可续跑", remaining))
+                  ("部分完成", result.with_result("部分完成")), ("失败", failed), ("待核对", pending), ("可续跑", remaining))
         self.history_text.setToolTip("\n".join(f"{title} · " + "、".join(STEP_BY_KEY[key].label for key in keys)
                                                for title, keys in groups if keys))
 

@@ -86,6 +86,30 @@ class WindowTests(unittest.TestCase):
                 self.assertEqual("已返回舰桥" in w.stage.text(), bool(count))
 
     @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_failed_dispatch_is_named_and_not_resumable(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        w.set_selection(["expedition_dispatch"])
+        w.start("run")
+        w.update_screenshot([
+            {"事件": "本轮计划", "模式": "run", "委托上限": 1, "任务": ["expedition_dispatch"]},
+            {"事件": "准备确认资源", "任务键": "expedition_dispatch"},
+            {"事件": "任务结果", "任务键": "expedition_dispatch", "步骤": "家园远征派遣",
+             "结果": "失败", "原因": "未检测到成功按钮。"},
+        ])
+        self.assertEqual(w.overlay.tone, "warning_text")
+        w.update_screenshot([{"事件": "中止", "步骤": "远征派遣结果"}])
+        w.finish(1)
+        self.assertEqual(w.status.text(), "任务失败")
+        self.assertIn("家园远征派遣", w.stage.text())
+        self.assertIn("失败 1 项", w.history_text.text())
+        self.assertIn("失败 · 家园远征派遣", w.history_text.toolTip())
+        self.assertIn("失败 · 家园远征派遣", w.logs.toPlainText())
+        self.assertEqual(w.progress.value(), 0)
+        self.assertFalse(w.resume_button.isEnabled())
+
+    @patch("bh3.desktop.qt_run.Worker")
     def test_preview_and_replay_preserve_resume(self, worker):
         window = self.window
         worker.return_value.stopping = False

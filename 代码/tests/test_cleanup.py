@@ -73,6 +73,15 @@ class CleanupTests(unittest.TestCase):
                 (folder / name).touch()
         self.assertEqual(self.candidates(), [])
 
+    def test_keep_failed_dispatch_even_after_newer_run(self):
+        make_record(self.root, "运行-20251231-120000-abcdefgh")
+        failed = make_record(self.root, "运行-20250101-120000-abcdefgh", "本轮计划",
+                             模式="run", 委托上限=1, 任务=["expedition_dispatch"])
+        with (failed / "步骤.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"事件": "任务结果", "任务键": "expedition_dispatch", "结果": "失败"}) + "\n")
+            stream.write(json.dumps({"事件": "中止"}) + "\n")
+        self.assertEqual(self.candidates(), [])
+
     def test_changed_or_failed_records_are_not_deleted(self):
         folder = make_record(self.root, "预演-20250101-120000-abcdefgh", "预演")
         approved = self.candidates()

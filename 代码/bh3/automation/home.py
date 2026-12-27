@@ -1,6 +1,7 @@
 """家园金币、远征和打工。"""
 
-from .expedition import read_expedition
+from .expedition import expedition_buttons
+from .interaction import WaitTimeout
 from .targets import (
     BACK,
     EXPEDITION_CLAIM,
@@ -86,68 +87,47 @@ class HomeTasks:
         expedition = self.guard("expedition")
         dialog = self.guard("expedition_dispatch")
 
+        def ready(image):
+            return expedition(image) and not self.v.has(image, "expedition_success")
+
         def can_dispatch(image):
-            return expedition(image) and yellow(image, (616, 353)) and any(
-                self.v.has(image, "expedition_new", dy=offset) for offset in EXPEDITION_OFFSETS
-            )
+            return (ready(image) and yellow(image, (616, 353))
+                    and expedition_buttons(self.v, image, "expedition_new") > 0)
 
         def active_count(image):
-            return sum(self.v.has(image, "expedition_active", dy=offset) for offset in EXPEDITION_OFFSETS)
+            return expedition_buttons(self.v, image, "expedition_active")
 
-        _, frame = self.wait("远征派遣状态", expedition)
+        _, frame = self.wait("远征派遣状态", ready)
         if not can_dispatch(frame):
             self.report_result("expedition_dispatch", "已跳过", "当前没有识别到可开始远征的状态。")
             return
-        before = read_expedition(frame)
-        if before is None:
-            raise RuntimeError("无法读取派遣前的远征额度，未点击一键远征。")
-        active_before = active_count(frame)
-        self.log(f"远征派遣前 · {before}，远征中 {active_before} 项。", flush=True)
-        self.tap("一键远征", (616, 353), lambda image: can_dispatch(image) and read_expedition(image) == before)
-        if not self.confirm_expedition():
+        before = active_count(frame)
+        self.tap("一键远征", (616, 353), lambda image: can_dispatch(image) and active_count(image) == before)
+
+        def success_banner(image):
+            return expedition(image) and not dialog(image) and self.v.has(image, "expedition_success")
+
+        def new_button(image):
+            # 原有的灰色按钮不能证明本次派遣成功。
+            return expedition(image) and not dialog(image) and active_count(image) > before
+
+        def observe_result(delay):
+            try:
+                branch, _ = self.wait("远征派遣结果", success_banner, new_button, timeout=delay + 10,
+                                      stable_for=lambda image: 0 if self.v.has(image, "expedition_success") else 0.45)
+            except WaitTimeout as error:
+                reason = "等待远征派遣结果超时，未看到「远征成功」提示或新增的「远征中」按钮，不重复派遣。"
+                self.report_result("expedition_dispatch", "失败", reason)
+                raise RuntimeError(f"远征派遣失败。{reason}") from error
+            reason = "已显示远征成功提示。" if branch == 0 else "已出现新的「远征中」按钮。"
+            self.report_result("expedition_dispatch", "已完成", reason)
+
+        if not self.confirm_expedition(observe=observe_result):
             self.report_result("expedition_dispatch", "已跳过", "单步调试中取消了派遣。")
-            return
 
-        after = None
-        active_after = None
-
-        def confirmed(image):
-            nonlocal after, active_after
-            if not expedition(image) or dialog(image):
-                after = active_after = None
-                return False
-            previous = after
-            after = read_expedition(image)
-            active_after = active_count(image)
-            # 额度变化时重新计时，列表增加不能代替额度下降。
-            return (after is not None and before.spent(after) is not None
-                    and (previous is None or before.spent(previous) is None or previous == after))
-
-        def stability(image):
-            # 新增项目佐证数字，未看到新增时多等两帧，防止过渡画面误判。
-            return 0.45 if active_count(image) > active_before else 0.9
-
-        def summary():
-            counts = f"远征中 {active_before} → {active_after} 项。" if active_after is not None else ""
-            return f"派遣前{before}。派遣后{after or '读数不完整'}。{counts}"
-
-        try:
-            self.wait("远征派遣结果", confirmed, stable_for=stability)
-        except (RuntimeError, OSError) as error:
-            reason = f"{error} {summary()}"
-            if self.last is not None and dialog(self.last):
-                reason += " 最后一张截图仍显示派遣确认框。"
-            elif after is not None and before.spent(after) is None:
-                reason += f" 额度差值 {before.quota - after.quota}，未通过消耗校验。"
-            self.report_result("expedition_dispatch", "待核对", reason)
-            raise RuntimeError(f"远征派遣结果待核对。{reason}") from error
-        reason = f"{summary()}远征额度消耗 {before.spent(after)} 点。"
-        if active_after > active_before:
-            reason += "列表也出现了新的远征中项目。"
-        self.report_result("expedition_dispatch", "已完成", reason)
-
-    def confirm_expedition(self):
-        return self.confirm_resource("远征派遣", self.guard("expedition_dispatch"), (446, 336), (222, 336))
+    def confirm_expedition(self, *, observe=None):
+        return self.confirm_resource("远征派遣", self.guard("expedition_dispatch"), (446, 336), (222, 336),
+                                     observe=observe)
 
     def work_rewards(self):
         claim = self.guard("work", "work_claim", (625, 361))
