@@ -15,7 +15,7 @@ from bh3.automation.arena import BOSSES, CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
 from bh3.automation.arena_vision import arena_page, arena_result, arena_unlock
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
-from bh3.automation.regression import check_samples
+from bh3.automation.regression import TASK_BY_FRAME, check_samples, sample_action
 from bh3.automation.targets import (
     BACK, BRIDGE, CONFIRM, ENTER_GAME, EXPEDITION_CLAIM, HOME_GOLD_POINT, MAIN, RECYCLE_SUBMIT, WORK_DISPATCH_CONFIRM,
 )
@@ -182,7 +182,8 @@ def arguments():
     if args.wait < 1 or args.wait > 60:
         parser.error("--wait 须在 1 到 60 秒之间")
     if args.preview_frames and any(n not in FIXTURES for n in args.preview_frames):
-        parser.error("--preview-frames 须使用已收录的关键帧编号（01–84、06a、06b、08a、60a、61a、61b、62a、63a、63b）")
+        unknown = "、".join(str(n) for n in args.preview_frames if n not in FIXTURES)
+        parser.error(f"--preview-frames 未收录的关键帧编号：{unknown}")
     if args.template and not args.inspect_frame:
         parser.error("--template 须和 --inspect-frame 一起使用")
     if args.launch_game and not (args.run or args.debug):
@@ -206,11 +207,20 @@ def offline(args, vision):
             print(f"{str(number).zfill(2)} 未识别 {label}")
         elif args.preview_frames:
             write_preview(args.output / f"{str(number).zfill(2)} {label}.png", image, point)
+        elif number in TASK_BY_FRAME:
+            action = sample_action(vision, image, number)
+            if action.point != point:
+                failed.append(number)
+                print(f"{str(number).zfill(2)} 预期「{label}」{point}，实际「{action.label}」{action.point}")
     if args.check_frames:
-        failed.extend(check_samples(vision))
+        for number in check_samples(vision):
+            print(f"{str(number).zfill(2)} 状态或读数未通过 {FIXTURES[number][1]}")
+            if number not in failed:
+                failed.append(number)
     if failed:
         raise RuntimeError("关键帧识别未通过：" + ", ".join(str(n).zfill(2) for n in failed))
-    print(f"已验证 {len(numbers)} 张关键帧")
+    detail = f"，其中 {len(TASK_BY_FRAME)} 张已核对下一步操作" if args.check_frames else ""
+    print(f"已验证 {len(numbers)} 张关键帧{detail}")
     if args.preview_frames:
         print(f"点击预览图：{args.output}")
 

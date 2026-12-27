@@ -70,7 +70,6 @@ class DailyWindow(RunController, DailyLayout):
         self.timer.setInterval(130)
         self.timer.timeout.connect(self.poll)
         self.timer.timeout.connect(self.sync_overlay)
-        self.timer.start()
 
     def selected(self):
         return [step.key for step in STEPS if self.checks[step.key].isChecked()]

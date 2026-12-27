@@ -11,6 +11,7 @@ from .find_game import running_games
 
 
 WIDTH, HEIGHT = 680, 382
+RGB24 = 0x21808  # GDI+ PixelFormat24bppRGB，内存中按 BGR 排列。
 WM_CLOSE = 0x0010
 P = c.c_void_p
 I = c.c_int
@@ -65,6 +66,7 @@ shutdown = bind(gdip, "GdiplusShutdown", None, c.c_size_t)
 load_image = bind(gdip, "GdipLoadImageFromFile", I, w.LPCWSTR, c.POINTER(P))
 image_width = bind(gdip, "GdipGetImageWidth", I, P, c.POINTER(U))
 image_height = bind(gdip, "GdipGetImageHeight", I, P, c.POINTER(U))
+image_format = bind(gdip, "GdipGetImagePixelFormat", I, P, c.POINTER(I))
 dispose_image = bind(gdip, "GdipDisposeImage", I, P)
 new_bitmap = bind(gdip, "GdipCreateBitmapFromScan0", I, I, I, I, I, P, c.POINTER(P))
 from_hbitmap = bind(gdip, "GdipCreateBitmapFromHBITMAP", I, P, P, c.POINTER(P))
@@ -134,6 +136,12 @@ class Images:
             checked(image_width(source, c.byref(width)))
             checked(image_height(source, c.byref(height)))
             size = width.value, height.value
+            if size == (WIDTH, HEIGHT):
+                # 已归一化的 RGB 截图无需二次绘制。透明图仍按原方式合成到黑底。
+                pixel_format = I()
+                checked(image_format(source, c.byref(pixel_format)))
+                if pixel_format.value == RGB24:
+                    return bitmap_pixels(source)
             if number == 40 and size == (1924, 1119):
                 return resized(source, 2, 39, 1920, 1080)
             if number == 68 and size == (1922, 1085):
@@ -143,9 +151,22 @@ class Images:
             dispose_image(source)
 
 
+def bitmap_pixels(bitmap):
+    """取出不带行填充的 680×382 BGR 数据，兼容反向存储的位图。"""
+    region, data = Rect(0, 0, WIDTH, HEIGHT), BitmapData()
+    checked(lock(bitmap, c.byref(region), 1, RGB24, c.byref(data)))
+    try:
+        stride = WIDTH * 3
+        if data.stride == stride:
+            return c.string_at(data.scan, stride * HEIGHT)
+        return b"".join(c.string_at(data.scan + row * data.stride, stride) for row in range(HEIGHT))
+    finally:
+        unlock(bitmap, c.byref(data))
+
+
 def resized(source, x, y, width, height):
     result, graphics = P(), P()
-    checked(new_bitmap(WIDTH, HEIGHT, 0, 0x21808, None, c.byref(result)))
+    checked(new_bitmap(WIDTH, HEIGHT, 0, RGB24, None, c.byref(result)))
     try:
         checked(new_graphics(result, c.byref(graphics)))
         try:
@@ -153,17 +174,12 @@ def resized(source, x, y, width, height):
             checked(draw(graphics, source, 0, 0, WIDTH, HEIGHT, x, y, width, height, 2, None, None, None))
         finally:
             dispose_graphics(graphics)
-        region, data = Rect(0, 0, WIDTH, HEIGHT), BitmapData()
-        checked(lock(result, c.byref(region), 1, 0x21808, c.byref(data)))
-        try:
-            return b"".join(c.string_at(data.scan + row * data.stride, WIDTH * 3) for row in range(HEIGHT))
-        finally:
-            unlock(result, c.byref(data))
+        return bitmap_pixels(result)
     finally:
         dispose_image(result)
 
 
-def preview_png(bgr, point=None):
+def preview_png(bgr, point=None, *, compression=zlib.Z_DEFAULT_COMPRESSION):
     pixels = bytearray(bgr)
     if point:
         x, y = point
@@ -181,7 +197,7 @@ def preview_png(bgr, point=None):
 
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
         ">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0,
-    )) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    )) + chunk(b"IDAT", zlib.compress(raw, compression)) + chunk(b"IEND", b"")
 
 
 def write_preview(path, bgr, point=None):

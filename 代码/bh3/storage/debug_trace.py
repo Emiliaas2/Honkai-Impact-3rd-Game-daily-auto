@@ -18,7 +18,8 @@ class LiveTrace:
     def record(self, event, stage, frame=None, point=None, **detail):
         entry = {"事件": event, "步骤": stage, **detail}
         if frame is not None:
-            entry["截图数据"] = b64encode(preview_png(frame, point)).decode("ascii")
+            # 实时预览只经过本机管道，使用最快的无损压缩。落盘截图仍用默认压缩率。
+            entry["截图数据"] = b64encode(preview_png(frame, point, compression=1)).decode("ascii")
         if point is not None:
             entry["点击坐标"] = list(point)
         print(LIVE_EVENT_PREFIX + json.dumps(entry, ensure_ascii=False), flush=True)

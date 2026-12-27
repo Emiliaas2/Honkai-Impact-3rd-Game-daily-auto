@@ -17,23 +17,31 @@ class TraceReader:
         self.offset = 0
 
     def entries(self):
+        return list(self.iter_entries())
+
+    def iter_entries(self, *, strict=False):
+        """按完整行读取。实时预览忽略坏行并等候末行写完，清理时遇到异常则保留记录。"""
         path = self.directory / "步骤.jsonl"
         if not path.is_file():
-            return []
-        results = []
+            return
         with path.open("rb") as stream:
             stream.seek(self.offset)
-            while line := stream.readline():
+            for line in stream:
                 if not line.endswith(b"\n"):
-                    break
-                self.offset = stream.tell()
+                    if strict:
+                        raise ValueError("步骤日志末行未写完。")
+                    return
+                self.offset += len(line)
                 try:
                     entry = json.loads(line)
-                except (ValueError, UnicodeDecodeError):
+                except (ValueError, RecursionError):
+                    if strict:
+                        raise
                     continue
                 if isinstance(entry, dict):
-                    results.append(entry)
-        return results
+                    yield entry
+                elif strict:
+                    raise ValueError("步骤日志包含无效记录。")
 
 
 class RunProgress:
@@ -134,11 +142,11 @@ def select_run(output, directory):
             pending.unlink(missing_ok=True)
 
 
-def resume_record(output):
+def resume_record(output, *, fallback=True):
     try:
         name = (output / SOURCE).read_bytes().decode("utf-8")
     except FileNotFoundError:
-        return latest_record(output)
+        return latest_record(output) if fallback else None
     except UnicodeError:
         return None
     if not name.startswith(("运行-", "调试-")) or Path(name).name != name:
@@ -152,5 +160,5 @@ def latest_progress(output):
     latest = resume_record(output.resolve())
     if latest is not None:
         progress.source = latest
-        progress.consume(TraceReader(latest).entries())
+        progress.consume(TraceReader(latest).iter_entries())
     return progress

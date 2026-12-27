@@ -1,12 +1,11 @@
 """筛选已结束的旧记录。只处理确认过的目录，不递归删除文件。"""
 
 from dataclasses import dataclass
-import json
 from pathlib import Path
 import re
 import stat
 
-from .run_history import RunProgress, latest_record, record_time, resume_record
+from .run_history import RunProgress, TraceReader, latest_record, record_time, resume_record
 
 
 RECORD = re.compile(r"(运行|调试|预演)-([0-9]{8}-[0-9]{6})-[a-z0-9_]{8}")
@@ -40,61 +39,63 @@ def _inspect(path, cutoff):
         if child.name not in ("步骤.jsonl", "运行日志.txt") and not SCREENSHOT.fullmatch(child.name):
             return None
         files.append((child.name, info.st_size, info.st_mtime_ns, info.st_ino))
-    # 实时读取可以忽略坏行，清理时则保留任何无法完整解析的记录。
-    entries = []
-    with (path / "步骤.jsonl").open("rb") as stream:
-        for line in stream:
-            if not line.endswith(b"\n"):
-                return None
-            entry = json.loads(line)
-            if not isinstance(entry, dict):
-                return None
-            entries.append(entry)
-    if not entries:
-        return None
-    terminal = ("预演", "中止") if match[1] == "预演" else ("完成", "中止")
-    if entries[-1].get("事件") not in terminal or any(e.get("结果") == "待核对" for e in entries):
-        return None
+    # 逐行核对，只跟踪目录中尚未被日志引用的截图，避免移走用户另存的图片。
+    unreferenced = {name for name, *_ in files if name.endswith(".png")}
     progress = RunProgress()
-    progress.consume(entries)
-    if progress.with_result("待核对"):
+    attempts = set()
+    last_event = None
+    for entry in TraceReader(path).iter_entries(strict=True):
+        last_event = entry.get("事件")
+        if entry.get("结果") == "待核对":
+            return None
+        if last_event == "准备确认资源":
+            task = entry.get("任务键")
+            if not isinstance(task, str):
+                return None
+            attempts.add(task)
+        for key in ("截图", "目标图"):
+            if isinstance(entry.get(key), str):
+                unreferenced.discard(entry[key])
+        progress.consume((entry,))
+    terminal = ("预演", "中止") if match[1] == "预演" else ("完成", "中止")
+    if last_event not in terminal or unreferenced:
         return None
     # 旧日志可能没有可解析的计划。无法将资源确认对应到明确结果时也保留。
-    for entry in entries:
-        if entry.get("事件") == "准备确认资源":
-            key = entry.get("任务键")
-            if not isinstance(key, str) or key not in progress.results:
-                return None
-    # 只接受步骤日志实际引用的截图，避免连同用户另存的图片一起移走。
-    images = {e[key] for e in entries for key in ("截图", "目标图") if isinstance(e.get(key), str)}
-    if any(name.endswith(".png") and name not in images for name, *_ in files):
+    if progress.with_result("待核对") or not attempts.issubset(progress.results):
         return None
     return Record(path, sum(item[1] for item in files), tuple(sorted(files)))
 
 
-def cleanup_candidates(output, cutoff):
+def _eligible_records(output, cutoff, approved=None):
     if not output.is_dir() or not _not_link(output.lstat()):
-        return []
+        return
     root = output.resolve(strict=True)
-    protected = {latest_record(root), resume_record(root)}
-    records = []
-    for path in root.iterdir():
-        if path in protected:
+    protected = {latest_record(root), resume_record(root, fallback=False)}
+    paths = root.iterdir() if approved is None else approved
+    for path in paths:
+        if path.parent != root or path in protected:
             continue
         try:
             record = _inspect(path, cutoff)
         except (OSError, ValueError, RuntimeError):
             continue
-        if record:
-            records.append(record)
-    return sorted(records, key=lambda item: item.path.name)
+        if not record or (approved is not None and record != approved[path]):
+            continue
+        # 其他窗口可能在上一份记录移入回收站期间切换续跑来源。
+        if approved is not None and path == resume_record(root, fallback=False):
+            continue
+        yield record
+
+
+def cleanup_candidates(output, cutoff):
+    return sorted(_eligible_records(output, cutoff), key=lambda item: item.path.name)
 
 
 def recycle_records(output, cutoff, approved, move_to_trash):
-    # 确认框打开期间目录内容或最新续跑记录可能发生变化。
-    current = set(cleanup_candidates(output, cutoff))
+    # 逐份复核后立即移动，避免前一份移入回收站期间下一份记录已经变化。
+    snapshots = {record.path: record for record in approved}
     moved = 0
-    for record in approved:
-        if record in current and move_to_trash(record.path):
+    for record in _eligible_records(output, cutoff, snapshots):
+        if move_to_trash(record.path):
             moved += 1
     return moved

@@ -79,6 +79,7 @@ class RunController:
             self.append_log(str(error))
             self.close_run_log()
             return
+        self.timer.start()
         if mode == "preview":
             self.append_log("看到倒计时后，请切到崩坏3窗口。")
         elif mode == "replay":
@@ -161,11 +162,6 @@ class RunController:
             self.start("replay", replay=Path(directory))
 
     def accept_line(self, text):
-        if text.startswith("回放图：") and self.mode == "replay":
-            if self.screenshot.load(Path(text.split("：", 1)[1])):
-                self.screenshot_kind.setText("回放截图")
-                self.capture_note.setText("显示最近匹配的原始截图。")
-            return
         if text.startswith(("调试记录：", "运行记录：")):
             kind, path = text.split("：", 1)
             self.trace = TraceReader(Path(path))
@@ -238,10 +234,16 @@ class RunController:
                 self.set_status("已暂停", "active")
             else:
                 self.stage.setText(stage)
-                confirming = event in {"等待单步", "等待资源确认"} or status.get("等待确认")
+                confirming = event in {"等待单步", "等待资源确认", "指向目标", "指向失败"} or status.get("等待确认")
                 self.set_status("等待确认" if confirming else "运行中", "active")
 
     def sync_overlay(self):
+        # 同一次定时器回调中，poll 可能已完成停止并关闭窗口。
+        if self.closing and self.worker is None:
+            return
+        # 任务结束后保留浮层的短暂展示时间，随后停止轮询。
+        if self.worker is None and not self.overlay.active:
+            self.timer.stop()
         if not self.overlay_check.isChecked() or self.mode not in {"run", "debug"}:
             self.overlay.hide()
             return
@@ -258,25 +260,40 @@ class RunController:
         if self.worker is None:
             return
         entries = []
+        replay_images = []
+        exit_code = None
         for _ in range(120):
             try:
                 event, value = self.worker.messages.get_nowait()
             except Empty:
                 break
             if event == "line":
-                self.accept_line(value)
+                if self.mode == "replay" and value.startswith("回放图："):
+                    replay_images.append(value.removeprefix("回放图："))
+                else:
+                    self.accept_line(value)
             elif event == "trace":
                 entries.append(value)
             else:
-                self.update_screenshot(entries)
-                self.finish(value)
-                return
+                exit_code = value
+                break
+        # 同一次刷新只会显示最后一张图。若文件已失效，向前找最近可用的截图。
+        for path in reversed(replay_images):
+            if self.screenshot.load(Path(path)):
+                self.screenshot_kind.setText("回放截图")
+                self.capture_note.setText("显示最近匹配的原始截图。")
+                break
         self.update_screenshot(entries)
+        if exit_code is not None:
+            self.finish(exit_code)
 
     def finish(self, exit_code):
         self.overlay.finish()
         stopped = self.worker.stopping
-        self.worker.cleanup()
+        try:
+            self.worker.cleanup()
+        except OSError as error:
+            self.append_log(f"清理停止信号临时目录失败。{error}")
         self.worker = None
         if self.mode == "replay":
             outcome = {0: "回放完成", 2: "回放流程有变化", 3: "回放样本不足"}.get(exit_code, "回放中止")
@@ -318,6 +335,7 @@ class RunController:
 
     def closeEvent(self, event: QCloseEvent):
         if self.worker is None:
+            self.timer.stop()
             self.overlay.close()
             event.accept()
         else:

@@ -6,11 +6,11 @@ from unittest.mock import Mock, patch
 
 from bh3.automation.daily import Daily
 from bh3.automation.expedition import Reading, read_expedition
-from bh3.automation.targets import F8, F9, LOGIN_TIMEOUT
+from bh3.automation.targets import F7, F8, F9, LOGIN_TIMEOUT
 from bh3.automation.vision import Vision
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.run_history import RunProgress
-from bh3.windows.win32 import Images
+from bh3.windows.win32 import Images, WindowNotReady
 
 
 class DailyTests(unittest.TestCase):
@@ -119,6 +119,25 @@ class DailyTests(unittest.TestCase):
             self.assertFalse(daily.confirm_commission())
             self.assertTrue(daily.tap.call_args.args[2](frame))
             self.assertFalse(daily.tap.call_args.kwargs.get("spends"))
+
+    @patch("bh3.automation.interaction.PromptKeys")
+    def test_discard_hotkey_if_focus_lost_after_capture(self, keyboard):
+        for stale, fresh in ((F7, F9), (F8, F9), (F9, F8)):
+            with self.subTest(stale=stale):
+                daily = self.daily("commissions")
+                daily.window = Mock()
+                daily.read = Mock(return_value=self.vision.read(17))
+                daily.wait_for_game_window = Mock()
+                daily.preview_pointer = Mock()
+                lost = WindowNotReady("失去焦点")
+                daily.window.checked_bounds.side_effect = [None, lost, None, None]
+                keyboard.return_value.__enter__.return_value.poll.side_effect = [{stale}, {fresh}]
+                key = daily.wait_key("委托", daily.guard("recycle_confirm"), (429, 298),
+                                     keys=(F7, F8, F9), timeout=1)
+                self.assertEqual(key, fresh)
+                daily.wait_for_game_window.assert_called_once_with(lost, waiting_for_key=True)
+                daily.preview_pointer.assert_not_called()
+                self.assertEqual(daily.read.call_count, 2)
 
     @patch("bh3.automation.interaction.PromptKeys")
     def test_disabled_f8_still_accepts_cancel(self, keyboard):

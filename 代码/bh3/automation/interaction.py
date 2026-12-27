@@ -170,6 +170,9 @@ class Interaction:
                     while self.running_time() < deadline:
                         frame = self.read(remember=not during_login)
                         new = keyboard.poll()
+                        if new:
+                            # 热键是全局的。截图后若已切出游戏，丢弃按键，恢复后重新等待。
+                            self.window.checked_bounds()
                         if not condition(frame):
                             now = self.running_time()
                             if unmatched_since is None:

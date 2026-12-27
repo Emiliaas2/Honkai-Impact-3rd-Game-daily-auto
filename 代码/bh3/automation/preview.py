@@ -19,8 +19,8 @@ class PreviewStop(Exception):
 
 
 class Preview(Daily):
-    def __init__(self, vision, image, selection):
-        args = SimpleNamespace(steps=selection, commissions=1)
+    def __init__(self, vision, image, selection, *, replay_time=None):
+        args = SimpleNamespace(steps=selection, commissions=1, replay_time=replay_time)
         super().__init__(vision, None, None, args)
         self.last = image
         self.note = "当前页面没有待执行的操作。"
@@ -114,7 +114,7 @@ class Preview(Daily):
         return Action(self.note)
 
 
-def preview_action(vision, image, selection=None):
+def preview_action(vision, image, selection=None, *, replay_time=None):
     if selection is None:
         if vision.page(image, "mail"):
             return Action("邮件一键领取入口待实测", (606, 345))
@@ -123,7 +123,7 @@ def preview_action(vision, image, selection=None):
         if vision.page(image, "month"):
             selection.discard("sign")
     try:
-        return Preview(vision, image, selection).inspect()
+        return Preview(vision, image, selection, replay_time=replay_time).inspect()
     except PreviewStop as stop:
         return stop.args[0]
     except RuntimeError as error:

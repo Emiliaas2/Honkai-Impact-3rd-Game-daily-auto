@@ -1,50 +1,63 @@
-"""补充样本的离线验收。既检查页面状态，也检查当前任务的下一步。"""
+"""标记图的离线验收。既检查页面状态，也检查当前任务的下一步。"""
+
+from datetime import datetime
 
 from .arena_vision import Arena, arena_card, read_arena
 from .expedition import Reading, read_expedition
 from .preview import preview_action
 from .resources import commissions_left
-from .targets import BACK, HOME_GOLD_POINT, MAIN
+from .targets import HOME_GOLD_POINT
 from .vision import exhausted_cards, full_gold_icon
 
 
+# 仅对包含完整操作条件的画面核对点击。局部读数图和邮件示例不能推断下一步。
+ACTION_FRAMES = {
+    "sign": (1, 2, 3, 4),
+    "month": (5, 6, "06a", "06b", 7),
+    "early_tasks": (8, "08a", 9, 10, 11),
+    "commissions": (14, 15, 18, 22),
+    "fleet_pool": (23, 24, 25, 26),
+    "fleet_contribution": (27, 29, 30, 31),
+    "home_gold": (32, 33, 34, 54),
+    "expedition_rewards": (35, 36, 37),
+    "expedition_dispatch": (41,),
+    "work_rewards": (43, 44, 45),
+    "work_dispatch": (46, 47, 48, 49, 50, 51, 52, 53),
+    "arena_sweep": (55, 56, 57, 58, 59, 60, "60a", 61, "61a", "61b", 62, "62a", 63, "63a", "63b", 64),
+    "material_sweep": (65, 66, 67, 68, 69, 71, 72, 73),
+    "daily_rewards": (74, 75, 76, 77, 78, 80, 81),
+}
+TASK_BY_FRAME = {n: task for task, frames in ACTION_FRAMES.items() for n in frames}
+
+
+def sample_action(vision, image, number):
+    # 固定到战场开放日，周一执行离线验收也能覆盖全部战场分支。
+    return preview_action(vision, image, {TASK_BY_FRAME[number]}, replay_time=datetime(2026, 12, 20))
+
+
 def check_samples(vision):
-    samples = {n: vision.read(n) for n in (4, 7, 19, 31, 39, 42, 47, 51, 52, 53, 69, 73, 80, 81)}
-    before, after = (read_expedition(samples[n]) for n in (39, 42))
+    before, after = (read_expedition(vision.read(n)) for n in (39, 42))
+    clocks_before = vision.work_clocks(vision.read(47))
+    notice, dispatched = vision.read(52), vision.read(53)
+    available, exhausted = vision.read(69), vision.read(73)
     checks = {
-        4: vision.benefit_state(samples[4], "sign") == "done",
-        "06a": preview_action(vision, vision.read("06a"), {"month"}).point == (643, 274),
-        "06b": preview_action(vision, vision.read("06b"), {"month"}).point == (340, 289),
-        7: vision.benefit_state(samples[7], "month") == "done",
-        8: preview_action(vision, vision.read(8), {"early_tasks"}).point == (235, 25),
-        "08a": preview_action(vision, vision.read("08a"), {"early_tasks"}).point == (235, 25),
-        19: commissions_left(vision.read(16)) is None and commissions_left(samples[19]) == 2,
-        31: vision.page(samples[31], "contribution"),
-        39: vision.page(samples[39], "expedition") and before == Reading(240, 480),
-        42: (vision.page(samples[42], "expedition") and after == Reading(208, 480)
-             and before is not None and before.spent(after) == 32),
-        51: vision.page(samples[51], "work") and vision.has(samples[51], "work_none"),
-        80: vision.has(samples[80], "daily_done"),
-        81: vision.has(samples[81], "daily_done"),
-    }
-    for number, task, expected in (
-        (4, "sign", BACK), (7, "month", BACK), (31, "fleet_contribution", MAIN),
-        (51, "work_dispatch", BACK), (80, "daily_rewards", MAIN), (81, "daily_rewards", MAIN),
-    ):
-        action = preview_action(vision, samples[number], {task})
-        checks[number] = checks[number] and action.point == expected
-    checks.update({
+        4: vision.benefit_state(vision.read(4), "sign") == "done",
+        7: vision.benefit_state(vision.read(7), "month") == "done",
+        16: commissions_left(vision.read(16)) is None,
+        19: commissions_left(vision.read(19)) == 2,
         34: full_gold_icon(vision.read(34), HOME_GOLD_POINT),
-        47: preview_action(vision, samples[47], {"work_dispatch"}).point == (534, 361),
-        49: preview_action(vision, vision.read(49), {"work_dispatch"}).point == (433, 329),
-        52: vision.page(samples[52], "work") and not vision.has(samples[52], "work_notice_clear"),
-        53: (vision.work_clocks(samples[53]) > vision.work_clocks(samples[47])
-             and vision.has(samples[53], "work_notice_clear")),
+        39: before == Reading(240, 480),
+        42: after == Reading(208, 480) and before is not None and before.spent(after) == 32,
+        51: vision.has(vision.read(51), "work_none"),
+        52: vision.page(notice, "work") and not vision.has(notice, "work_notice_clear"),
+        53: vision.work_clocks(dispatched) > clocks_before and vision.has(dispatched, "work_notice_clear"),
         56: arena_card(vision.read(56)) == (339, 297),
         57: arena_card(vision.read(57)) == (550, 297),
-        69: exhausted_cards(samples[69]) == 0 and vision.reduce_available(samples[69]),
-        73: exhausted_cards(samples[73]) == 3 and not vision.reduce_available(samples[73]),
-    })
+        69: exhausted_cards(available) == 0 and vision.reduce_available(available),
+        73: exhausted_cards(exhausted) == 3 and not vision.reduce_available(exhausted),
+        80: vision.has(vision.read(80), "daily_done"),
+        81: vision.has(vision.read(81), "daily_done"),
+    }
     for number, expected, target in (
         ("60a", Arena(0, (40, 0, 0), True), 0),
         ("61a", Arena(0, (49, 0, 0), False), 1),

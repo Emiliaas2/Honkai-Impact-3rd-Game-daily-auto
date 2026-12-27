@@ -29,7 +29,6 @@ class GamePathDialog(QDialog):
         self.timer = QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self.poll)
-        self.timer.start()
         self.refresh_buttons()
         self.restore()
 
@@ -139,12 +138,14 @@ class GamePathDialog(QDialog):
                 results.put((None, str(error)))
 
         Thread(target=lookup, daemon=True).start()
+        self.timer.start()
 
     def poll(self):
         try:
             result, error = self.results.get_nowait()
         except Empty:
             return
+        self.timer.stop()
         cancelled = self.cancel.is_set() if self.cancel is not None else False
         self.cancel = None
         self.refresh_buttons()

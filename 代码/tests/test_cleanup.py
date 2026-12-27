@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from bh3.storage.cleanup import cleanup_candidates, recycle_records
+from bh3.storage.run_history import select_run
 
 
 def make_record(root, name, event="完成", **extra):
@@ -84,3 +85,57 @@ class CleanupTests(unittest.TestCase):
         move.reset_mock()
         self.assertEqual(recycle_records(self.root, self.cutoff, approved, move), 0)
         move.assert_not_called()
+
+    def test_recheck_each_record_just_before_moving(self):
+        first = make_record(self.root, "预演-20250101-120000-abcdefgh", "预演")
+        second = make_record(self.root, "预演-20250102-120000-abcdefgh", "预演")
+        approved = self.candidates()
+        self.assertEqual([item.path for item in approved], [first, second])
+
+        def move(path):
+            self.assertEqual(path, first)
+            (second / "个人备注.txt").touch()
+            return True
+
+        self.assertEqual(recycle_records(self.root, self.cutoff, approved, move), 1)
+
+    def test_protect_new_resume_source_and_reject_unrelated_paths(self):
+        old = make_record(self.root, "运行-20250101-120000-abcdefgh")
+        make_record(self.root, "运行-20250102-120000-abcdefgh")
+        approved = self.candidates()
+        self.assertEqual([item.path for item in approved], [old])
+        other = self.root / "其他记录"
+        other.mkdir()
+        make_record(other, "预演-20250101-120000-abcdefgh", "预演")
+        approved.extend(cleanup_candidates(other, self.cutoff))
+        select_run(self.root, old)
+        move = Mock(return_value=True)
+        self.assertEqual(recycle_records(self.root, self.cutoff, approved, move), 0)
+        move.assert_not_called()
+
+    def test_protect_resume_source_changed_between_moves(self):
+        first = make_record(self.root, "运行-20250101-120000-abcdefgh")
+        second = make_record(self.root, "运行-20250102-120000-abcdefgh")
+        make_record(self.root, "运行-20250103-120000-abcdefgh")
+        approved = self.candidates()
+        self.assertEqual([item.path for item in approved], [first, second])
+
+        def move(path):
+            self.assertEqual(path, first)
+            select_run(self.root, second)
+            return True
+
+        self.assertEqual(recycle_records(self.root, self.cutoff, approved, move), 1)
+
+    def test_preserve_unparseable_logs_and_match_images_across_lines(self):
+        for day, invalid in enumerate((b"", b"null\n", b"[]\n", b"\xff\n"), 1):
+            folder = make_record(self.root, f"预演-2025010{day}-120000-abcdefgh", "预演")
+            log = folder / "步骤.jsonl"
+            log.write_bytes(invalid + log.read_bytes() if invalid else b"")
+        folder = make_record(self.root, "预演-20250105-120000-abcdefgh", "界面匹配",
+                             截图="001 界面匹配.png", 目标图="001 点击目标.png")
+        (folder / "001 界面匹配.png").touch()
+        (folder / "001 点击目标.png").touch()
+        with (folder / "步骤.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"事件": "预演"}) + "\n")
+        self.assertEqual([item.path for item in self.candidates()], [folder])

@@ -1,16 +1,19 @@
 """在单张图片上验证任务顺序、点击保护及补充样本。"""
 
+import struct
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import main
 from bh3.automation.interaction import Interaction
-from bh3.automation.preview import preview_action
-from bh3.automation.regression import check_samples
+from bh3.automation.preview import Action, preview_action
+from bh3.automation.regression import ACTION_FRAMES, TASK_BY_FRAME, check_samples
 from bh3.automation.steps import STEP_BY_KEY
 from bh3.automation.vision import FULL_GOLD_MASK
 from bh3.automation.vision import BENEFIT_CLAIMS, SIGN_REWARD_CONFIRM, SIGN_TITLE_SEARCH_RADIUS, Vision
 from bh3.paths import DEFAULT_FRAMES
-from bh3.windows.win32 import WIDTH, Images
+from bh3.windows.win32 import HEIGHT, WIDTH, Images
 
 
 class PreviewTests(unittest.TestCase):
@@ -168,8 +171,44 @@ class PreviewTests(unittest.TestCase):
                 action = preview_action(self.vision, self.vision.read(n), set(STEP_BY_KEY))
                 self.assertTrue(action.label)
 
-    def test_supplemental_samples(self):
-        self.assertEqual(check_samples(self.vision), [])
+    def test_frame_inventory_and_action_coverage(self):
+        self.assertEqual(main.FIXTURES.keys(), self.vision.files.keys())
+        self.assertEqual(ACTION_FRAMES.keys(), STEP_BY_KEY.keys())
+        self.assertEqual(sum(map(len, ACTION_FRAMES.values())), len(TASK_BY_FRAME))
+        self.assertLessEqual(TASK_BY_FRAME.keys(), main.FIXTURES.keys())
+        for number, path in self.vision.files.items():
+            with self.subTest(number=number), path.open("rb") as stream:
+                self.assertTrue(path.name.startswith(str(number).zfill(2) + " "))
+                self.assertEqual(stream.read(8), b"\x89PNG\r\n\x1a\n")
+                stream.seek(16)
+                self.assertEqual(struct.unpack(">II", stream.read(8)), (WIDTH, HEIGHT))
+
+    def test_missing_readings_or_button_edges_never_authorize_spending(self):
+        for task, numbers in (("commissions", (16, 17, 21)), ("expedition_dispatch", (38, 40)),
+                              ("material_sweep", (70,))):
+            for number in numbers:
+                with self.subTest(number=number):
+                    result = preview_action(self.vision, self.vision.read(number), {task})
+                    self.assertIsNone(result.point, result.label)
+
+    @patch("builtins.print")
+    def test_offline_checks_actions_and_samples_even_on_monday(self, output):
+        args = SimpleNamespace(preview_frames=None, check_frames=True)
+        with patch("bh3.automation.arena.datetime") as clock:
+            clock.now.return_value.weekday.return_value = 0
+            main.offline(args, self.vision)
+            clock.now.assert_not_called()
+        output.assert_called_with(f"已验证 {len(main.FIXTURES)} 张关键帧，其中 {len(TASK_BY_FRAME)} 张已核对下一步操作")
+
+    @patch("builtins.print")
+    def test_offline_rejects_wrong_click_on_recognized_page(self, output):
+        args = SimpleNamespace(preview_frames=None, check_frames=True)
+        with patch.dict(main.FIXTURES, {"61b": main.FIXTURES["61b"]}, clear=True), \
+                patch("main.sample_action", return_value=Action("误选第三位", (85, 193))), \
+                self.assertRaisesRegex(RuntimeError, "61b"):
+            main.offline(args, self.vision)
+        self.assertIn("(85, 135)", output.call_args.args[0])
+        self.assertIn("(85, 193)", output.call_args.args[0])
 
     def test_missing_supplement_is_an_error(self):
         with patch.dict(self.vision.files), self.assertRaisesRegex(FileNotFoundError, "04"):

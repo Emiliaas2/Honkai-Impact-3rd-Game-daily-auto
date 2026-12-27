@@ -80,8 +80,12 @@ class GameLogOverlay(QWidget):
     def finish(self):
         self.expires = time.monotonic() + 6
 
+    @property
+    def active(self):
+        return self.target is not None and (self.expires is None or time.monotonic() < self.expires)
+
     def sync(self):
-        if not self.target or (self.expires is not None and time.monotonic() >= self.expires):
+        if not self.active:
             self.hide()
             return
         handle, pid = self.target

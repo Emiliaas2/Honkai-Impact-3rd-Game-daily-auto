@@ -1,7 +1,7 @@
 """从标注图提取局部模板，识别游戏窗口中的页面与动作状态。"""
 
 import re
-from statistics import median
+from statistics import fmean, median
 
 from bh3.windows.win32 import HEIGHT, WIDTH, Images
 
@@ -168,12 +168,23 @@ class Pattern:
         if len(self.samples) < 14:
             raise ValueError(f"模板可用像素不足 {region}")
 
+        # 先核对与模板均色反差大的采样点。色差只会累加，超限时可提前排除该偏移。
+        _, blues, greens, reds = zip(*self.samples)
+        mean_b, mean_g, mean_r = fmean(blues), fmean(greens), fmean(reds)
+
+        def contrast(sample):
+            _, b, g, r = sample
+            return abs(b - mean_b) + abs(g - mean_g) + abs(r - mean_r)
+
+        self.samples.sort(key=contrast, reverse=True)
+
     def matches(self, bgr, dx=0, dy=0):
         return self.error(bgr, dx, dy, quick=True) <= self.limit
 
     def error(self, bgr, dx=0, dy=0, quick=False):
+        channels = len(self.samples) * 3
         best = float("inf")
-        max_diff = len(self.samples) * 3 * self.limit
+        max_diff = channels * self.limit if quick else best
         for shift_x, shift_y in ((0, 0), (-2, 0), (2, 0), (0, -2), (0, 2),
                                  (-2, -2), (-2, 2), (2, -2), (2, 2)):
             xo, yo = dx + shift_x, dy + shift_y
@@ -184,13 +195,14 @@ class Pattern:
             for offset, blue, green, red in self.samples:
                 i = offset + base
                 error += abs(bgr[i] - blue) + abs(bgr[i + 1] - green) + abs(bgr[i + 2] - red)
-                if quick and error > max_diff:
+                if error > max_diff:
                     break
             else:
-                best = min(best, error / (len(self.samples) * 3))
-                if quick and best <= self.limit:
-                    return best
-        return best
+                if quick or error == 0:
+                    return error / channels
+                # 诊断模式要给出最小色差，后续偏移只需比当前最佳值更好。
+                best = max_diff = error
+        return best / channels
 
 
 def login_preview(image):
@@ -314,16 +326,19 @@ def daily_reward_target(bgr):
 def tab_ink(image, box, dx=0, dy=0):
     """比较文字轮廓，兼容标签选中、未选中与弹窗压暗。"""
     x, y, width, height = box
-    pixels = [image[index:index + 3]
-              for row in range(y + dy, y + dy + height)
-              for index in range((row * WIDTH + x + dx) * 3, (row * WIDTH + x + dx + width) * 3, 3)]
-    edges = pixels[:width] + pixels[-width:]
-    background = tuple(median(channel) for channel in zip(*edges))
-    contrasts = [sum(abs(channel - base) for channel, base in zip(pixel, background)) for pixel in pixels]
+    # 整行取出 BGR 数据，避免逐像素构造切片和迭代器。
+    start = ((y + dy) * WIDTH + x + dx) * 3
+    stride = WIDTH * 3
+    pixels = b"".join(image[i:i + width * 3] for i in range(start, start + height * stride, stride))
+    edges = pixels[:width * 3] + pixels[-width * 3:]
+    blue, green, red = (median(edges[i::3]) for i in range(3))
+    contrasts = [abs(b - blue) + abs(g - green) + abs(r - red)
+                 for b, g, r in zip(pixels[::3], pixels[1::3], pixels[2::3])]
     peak = max(contrasts)
     if peak < 24:
         return set()
-    return {index for index, contrast in enumerate(contrasts) if contrast >= peak * 0.55}
+    threshold = peak * 0.55
+    return {index for index, contrast in enumerate(contrasts) if contrast >= threshold}
 
 
 def frame_key(token):
@@ -341,25 +356,37 @@ class Vision:
                 if number in self.files:
                     raise ValueError(f"关键帧编号重复 {first}")
                 self.files[number] = path
-        versions = {}
-        self.patterns = {}
+        # 同一张图的模板可能不相邻。按图提取后释放整帧，保留模板原有顺序。
+        groups = {}
         for name, region in REGIONS.items():
-            number = region[0]
-            if number not in versions:
-                versions[number] = self.read(number)
-            image = versions[number]
+            groups.setdefault(region[0], []).append(name)
+        self.patterns = dict.fromkeys(REGIONS)
+        for number, names in groups.items():
+            self._load_frame(number, names)
+
+    def _load_frame(self, number, names):
+        image = self.read(number)
+        for name in names:
+            region = REGIONS[name]
             if name == "sign_header":
                 self.sign_header_shift = SIGN_HEADER_SHIFT if yellow(image, (28, 16)) else 0
-                number, x, y, width, height, limit = region
+                _, x, y, width, height, limit = region
                 region = (number, x + self.sign_header_shift, y, width, height, limit)
                 self.sign_header_box = region[1:5]
                 self.sign_header_mask = tab_ink(image, self.sign_header_box)
+            elif name == "reward_expedition":
+                self.expedition_tab_masks = tuple(tab_ink(image, box) for box in EXPEDITION_TAB_BOXES)
+            elif name == "reduce_button":
+                self.reduce_label_mask = tab_ink(image, REDUCE_LABEL_BOX)
+            elif name == "month_bonus_days":
+                self.month_bonus_digit = tab_ink(image, MONTH_BONUS_DAY_BOX)
+            elif name == "work_notice_clear":
+                self._load_clock(image)
             self.patterns[name] = Pattern(image, region)
-        self.expedition_tab_masks = tuple(tab_ink(versions[REGIONS["reward_expedition"][0]], box) for box in EXPEDITION_TAB_BOXES)
-        self.reduce_label_mask = tab_ink(versions[REGIONS["reduce_button"][0]], REDUCE_LABEL_BOX)
-        self.month_bonus_digit = tab_ink(versions["06a"], MONTH_BONUS_DAY_BOX)
+
+    def _load_clock(self, image):
         # 只取小钟的亮环和暗边，不包含右侧的倒计时文字。
-        clock = versions[53][1::3]
+        clock = image[1::3]
         center_left = 132 * WIDTH + 203
         offsets = [dy * WIDTH + dx for dy in range(-5, 6) for dx in range(12)]
         self.clock_light = [i for i in offsets if clock[center_left + i] >= 200]
