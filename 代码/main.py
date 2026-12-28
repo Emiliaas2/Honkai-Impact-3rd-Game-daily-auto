@@ -58,6 +58,8 @@ FIXTURES = {
     "13c": ("shop_gifts", "商城 周期", SHOP_PERIOD),
     "13d": ("shop_free", "吼姆秘宝 免费", SHOP_FREE),
     "13e": ("shop_confirm", "吼姆秘宝 确认免费领取", SHOP_CONFIRM),
+    "13f": ("shop_reward", "吼姆秘宝奖励确定", CONFIRM),
+    "13g": ("shop_period", "商城领奖后返回舰桥", MAIN),
     14: ("bridge", "舰团", BRIDGE["舰团"]),
     15: ("hall", "委托回收", (266, 353)),
     16: ("recycle", "委托回收 第一格提交", RECYCLE_SUBMIT),

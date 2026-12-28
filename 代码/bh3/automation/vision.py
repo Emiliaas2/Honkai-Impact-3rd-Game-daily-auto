@@ -517,6 +517,8 @@ class Vision:
             return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_overlay")
         if name == "shop_entry":
             return self.page(image, "bridge") and (match("shop_cart") or match("shop_label"))
+        if name == "shop_reward":
+            return self.shop_reward_dialog(image)
         if name == "shop_confirm":
             # 详情页的限购数字比列表大，逐像素核对 0/1，防止只凭同色按钮确认。
             if not (match("shop_detail_title") and match("shop_detail_rule") and match("shop_detail_item")

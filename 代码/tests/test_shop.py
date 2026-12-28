@@ -1,4 +1,4 @@
-"""商城入口、免费卡片和领取确认使用实机遮罩图，领后分支只模拟判定结果。"""
+"""商城领取使用实机遮罩图，仅模拟没有实机样本的限购已满分支。"""
 
 from contextlib import redirect_stdout
 from io import StringIO
@@ -29,6 +29,7 @@ class ShopTests(unittest.TestCase):
         cls.v = Vision(DEFAULT_FRAMES)
         cls.bridge, cls.hot, cls.gifts, cls.period = (cls.v.read("13" + suffix) for suffix in "abcd")
         cls.details = cls.v.read("13e")
+        cls.reward, cls.after = cls.v.read("13f"), cls.v.read("13g")
 
     def setUp(self):
         root = TemporaryDirectory()
@@ -40,7 +41,7 @@ class ShopTests(unittest.TestCase):
         self.trace = Mock()
 
     def run_shop(self, frames):
-        # 用哨兵模拟已核实的两种结果，不把未采集的领后页面当作实机样本。
+        # 实机领取后宝箱移至第二排，没有同卡直接显示 1/1 的实机截图。
         vision = Mock(wraps=self.v)
         real_page = self.v.page
 
@@ -50,7 +51,7 @@ class ShopTests(unittest.TestCase):
             return real_page(frame, name)
 
         vision.page.side_effect = page
-        vision.shop_reward_dialog.side_effect = lambda frame: frame is sentinel.reward
+        vision.shop_reward_dialog.side_effect = lambda f: f is not sentinel.taken and self.v.shop_reward_dialog(f)
         window = Mock()
         sequence = iter(frames)
         window.capture.return_value = next(sequence)
@@ -93,7 +94,9 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(preview_action(self.v, self.period, keys, shop_claimed=True).point, MAIN)
         self.assertEqual(preview_action(self.v, self.details, keys).point, (340, 313))
         self.assertIsNone(preview_action(self.v, self.details, keys, shop_claimed=True).point)
-        for frame in (self.hot, self.gifts, self.period, self.details):
+        self.assertEqual(preview_action(self.v, self.reward, keys).point, CONFIRM)
+        self.assertEqual(preview_action(self.v, self.after, keys).point, MAIN)
+        for frame in (self.hot, self.gifts, self.period, self.details, self.reward, self.after):
             self.assertIsNone(preview_action(self.v, frame, {"daily_rewards"}).point)
 
     def test_only_verified_card_can_be_clicked(self):
@@ -102,7 +105,7 @@ class ShopTests(unittest.TestCase):
             self.assertEqual(self.v.page(frame, "shop_free"), number == "13d", number)
             self.assertEqual(self.v.page(frame, "shop_confirm"), number == "13e", number)
             self.assertFalse(self.v.page(frame, "shop_taken"), number)
-            self.assertFalse(self.v.shop_reward_dialog(frame), number)
+            self.assertEqual(self.v.shop_reward_dialog(frame), number == "13f", number)
         for x, y, w, h in ((84, 181, 31, 15), (172, 168, 54, 14), (168, 184, 43, 13),
                            (215, 186, 18, 9), (181, 208, 36, 19), (145, 205, 34, 28)):
             frame = bytearray(self.period)
@@ -124,8 +127,8 @@ class ShopTests(unittest.TestCase):
             self.assertFalse(self.v.page(frame, "shop_confirm"), (x, y))
 
     def test_claim_once_then_skip_until_reset(self):
-        frames = [self.bridge, self.hot, self.gifts, self.period, self.details, sentinel.reward,
-                  self.period, self.bridge]
+        frames = [self.bridge, self.hot, self.gifts, self.period, self.details, self.reward,
+                  self.after, self.bridge]
         self.assertEqual(self.run_shop(frames), "已完成")
         self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_GIFTS, SHOP_PERIOD, SHOP_FREE,
                                       SHOP_CONFIRM, CONFIRM, MAIN])
@@ -191,6 +194,22 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(self.run_shop([card, self.bridge]), "已跳过")
         self.assertEqual(self.clicks, [MAIN])
         self.assertFalse(self.path.exists())
+
+    def test_return_after_claim_is_independent_of_products_and_prices(self):
+        # 13g 只保留导航，避免把版本限定商品、价格和排列固化为返回条件。
+        for row in range(42, 382):
+            start = (row * WIDTH + 125) * 3
+            self.assertEqual(self.after[start:start + (WIDTH - 125) * 3], bytes((43, 31, 26)) * (WIDTH - 125))
+        for color in (None, (40, 222, 255), (42, 77, 240)):
+            card = bytearray(self.after)
+            if color:
+                for row in range(204, 234):
+                    start = (row * WIDTH + 141) * 3
+                    card[start:start + 116 * 3] = bytes(color) * 116
+            self.clicks.clear()
+            self.assertEqual(self.run_shop([card, self.bridge]), "已跳过")
+            self.assertEqual(self.clicks, [MAIN])
+            self.assertFalse(self.path.exists())
 
     def test_limit_uses_two_glyphs_from_the_reference(self):
         self.assertEqual(self.v.shop_count(self.period), 0)

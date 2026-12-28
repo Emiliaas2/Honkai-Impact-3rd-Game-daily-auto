@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from .arena_vision import arena_page, arena_result, arena_unlock
 from .daily import Daily
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY
-from .targets import SHOP_CONFIRM
+from .targets import CONFIRM, SHOP_CONFIRM
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,10 @@ class Preview(Daily):
             if "shop_reward" not in self.selected or self.shop_claimed:
                 return Action("商城奖励未勾选或本周已领取。")
             return Action("吼姆秘宝 确认免费领取", SHOP_CONFIRM)
+        if self.v.shop_reward_dialog(self.last):
+            if "shop_reward" not in self.selected:
+                return Action("商城奖励未勾选。")
+            return Action("吼姆秘宝奖励确定", CONFIRM)
         tasks = {"early_tasks", "daily_rewards"}
         sweep = {"material_sweep"}
         routes = (
