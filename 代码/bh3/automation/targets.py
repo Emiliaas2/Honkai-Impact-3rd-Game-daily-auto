@@ -16,6 +16,7 @@ BRIDGE = {"任务": (34, 63), "邮件": (54, 169), "商城": (52, 242), "舰团"
 SHOP_GIFTS = (99, 108)
 SHOP_PERIOD = (99, 188)
 SHOP_FREE = (199, 219)
+SHOP_CONFIRM = (340, 313)
 HOME_GOLD_POINT = (190, 75)  # 33 号关键帧标记的中心。
 RECYCLE_FIRST = (69, 123)
 RECYCLE_SUBMIT = (503, 345)

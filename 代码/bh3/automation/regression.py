@@ -15,7 +15,7 @@ ACTION_FRAMES = {
     "sign": (1, 2, 3, 4),
     "month": (5, 6, "06a", "06b", 7),
     "early_tasks": (8, "08a", 9, 10, 11),
-    "shop_reward": ("13a", "13b", "13c", "13d"),
+    "shop_reward": ("13a", "13b", "13c", "13d", "13e"),
     "commissions": (14, 15, 18, 22),
     "fleet_pool": (23, 24, 25, 26),
     "fleet_contribution": (27, 29, 30, 31),
@@ -43,6 +43,7 @@ def check_samples(vision):
     available, exhausted = vision.read(69), vision.read(73)
     checks = {
         "13d": vision.page(vision.read("13d"), "shop_free") and not vision.page(vision.read("13d"), "shop_taken"),
+        "13e": not vision.shop_reward_dialog(vision.read("13e")),
         4: vision.benefit_state(vision.read(4), "sign") == "done",
         7: vision.benefit_state(vision.read(7), "month") == "done",
         16: commissions_left(vision.read(16)) is None,

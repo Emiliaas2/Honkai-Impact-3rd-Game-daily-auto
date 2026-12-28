@@ -3,7 +3,7 @@
 from bh3.storage.shop_reward import DEFAULT_STATE, claimed, mark_claimed, shop_week
 
 from .interaction import WaitTimeout
-from .targets import BRIDGE, CONFIRM, MAIN, SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD
+from .targets import BRIDGE, CONFIRM, MAIN, SHOP_CONFIRM, SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD
 
 
 class ShopTasks:
@@ -52,27 +52,35 @@ class ShopTasks:
 
     def claim_shop_chest(self, week, free, taken):
         dialog = self.v.shop_reward_dialog
-        clicked = needs_confirm = False
+        details = self.guard("shop_confirm")
+        clicked = False
+        result = None
 
-        def observe_result(delay):
-            nonlocal clicked, needs_confirm
+        def observe_result(delay, *, allow_details=False):
+            nonlocal clicked, result
             clicked = True
+            checks = (dialog, taken, details) if allow_details else (dialog, taken)
             try:
-                state, _ = self.wait("吼姆秘宝领取结果", dialog, taken, timeout=delay + 10,
-                                     sample_at=(0.4, 1.2, 2.5))
+                result, _ = self.wait("吼姆秘宝领取结果", *checks, timeout=delay + 10,
+                                      sample_at=(0.4, 1.2, 2.5))
             except WaitTimeout as error:
-                raise RuntimeError("等待商城奖励超时。已点击一次免费，请核对游戏画面，不重复点击。") from error
-            self.save_shop_claim(week)
-            needs_confirm = state == 0
+                raise RuntimeError("等待商城奖励超时。请核对游戏画面，不重复点击。") from error
+            if result != 2:
+                self.save_shop_claim(week)
 
-        def ready(image):
+        def ready(image, check):
             if self.shop_record is not None and shop_week() != week:
                 raise RuntimeError("商城已到每周刷新时间，请重新打开商城后再领取。")
-            return free(image)
+            return check(image)
 
         try:
-            self.tap("吼姆秘宝 免费", SHOP_FREE, ready, observe=observe_result)
-            if needs_confirm:
+            self.tap("吼姆秘宝 免费", SHOP_FREE, lambda image: ready(image, free),
+                     observe=lambda delay: observe_result(delay, allow_details=True))
+            if result == 2:
+                # 等完上次点击间隔再复核详情页。确认后即使弹窗没有关闭也不能再次确认。
+                self.tap("吼姆秘宝 确认免费领取", SHOP_CONFIRM, lambda image: ready(image, details),
+                         observe=observe_result)
+            if result == 0:
                 self.tap("吼姆秘宝奖励确定", CONFIRM, dialog)
                 self.wait("奖励确定后的周期页", self.guard("shop_period"), stable_for=0.5)
         except (RuntimeError, OSError) as error:

@@ -71,6 +71,11 @@ REGIONS = {
     "shop_chest": ("13d", 172, 168, 54, 14, 20),
     "shop_weekly": ("13d", 168, 185, 42, 11, 20),
     "shop_free_text": ("13d", 182, 209, 33, 18, 15),
+    "shop_detail_title": ("13e", 306, 46, 68, 18, 16),
+    "shop_detail_rule": ("13e", 281, 92, 115, 16, 16),
+    "shop_detail_item": ("13e", 323, 158, 64, 19, 16),
+    "shop_detail_limit": ("13e", 146, 246, 65, 17, 16),
+    "shop_detail_free": ("13e", 323, 303, 34, 20, 13),
     "daily_done": (79, 266, 309, 217, 25, 16),
     "mail": (84, 221, 8, 93, 23, 16),
     "mail_claim": (83, 545, 327, 109, 24, 20),
@@ -415,6 +420,8 @@ class Vision:
                 self.shop_zero = {(x, y) for x, y in digits if x < 5}
                 self.shop_one = {(x - 8, y) for x, y in digits if x >= 8}
                 self.shop_suffix = {(x, y) for x, y in digits if x >= 5}
+            elif name == "shop_detail_limit":
+                self.shop_detail_zero = tab_ink(image, (215, 246, 21, 17))
             elif name == "work_notice_clear":
                 self._load_clock(image)
             self.patterns[name] = Pattern(image, region)
@@ -510,6 +517,18 @@ class Vision:
             return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_overlay")
         if name == "shop_entry":
             return self.page(image, "bridge") and (match("shop_cart") or match("shop_label"))
+        if name == "shop_confirm":
+            # 详情页的限购数字比列表大，逐像素核对 0/1，防止只凭同色按钮确认。
+            if not (match("shop_detail_title") and match("shop_detail_rule") and match("shop_detail_item")
+                    and match("shop_detail_limit") and match("shop_detail_free")
+                    and yellow(image, (265, 313)) and yellow(image, (415, 313))):
+                return False
+            expected = self.shop_detail_zero
+            for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                actual = tab_ink(image, (215, 246, 21, 17), dx, dy)
+                if expected and len(actual & expected) >= 0.88 * len(actual | expected):
+                    return True
+            return False
         if name == "shop":
             return any(self.page(image, page) for page in ("shop_hot", "shop_gifts", "shop_period"))
         if name in ("shop_hot", "shop_gifts", "shop_period"):

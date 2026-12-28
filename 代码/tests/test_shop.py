@@ -1,4 +1,4 @@
-"""商城入口和免费卡片用实机遮罩图，领后分支只模拟判定结果。"""
+"""商城入口、免费卡片和领取确认使用实机遮罩图，领后分支只模拟判定结果。"""
 
 from contextlib import redirect_stdout
 from io import StringIO
@@ -12,7 +12,7 @@ from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
 from bh3.automation.replay import replay_run
 from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY
-from bh3.automation.targets import BRIDGE, CONFIRM, MAIN, SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD
+from bh3.automation.targets import BRIDGE, CONFIRM, MAIN, SHOP_CONFIRM, SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD
 from bh3.automation.vision import Vision, yellow
 from bh3.paths import DEFAULT_FRAMES
 from bh3.storage.debug_trace import DebugTrace
@@ -28,6 +28,7 @@ class ShopTests(unittest.TestCase):
         cls.addClassCleanup(images.__exit__, None, None, None)
         cls.v = Vision(DEFAULT_FRAMES)
         cls.bridge, cls.hot, cls.gifts, cls.period = (cls.v.read("13" + suffix) for suffix in "abcd")
+        cls.details = cls.v.read("13e")
 
     def setUp(self):
         root = TemporaryDirectory()
@@ -56,7 +57,11 @@ class ShopTests(unittest.TestCase):
 
         def click(point, **_kwargs):
             self.clicks.append(point)
-            window.capture.return_value = next(sequence)
+            frame = next(sequence)
+            if isinstance(frame, Exception) or callable(frame):
+                window.capture.side_effect = frame
+            else:
+                window.capture.return_value = frame
 
         window.click.side_effect = click
         args = SimpleNamespace(steps=["shop_reward"])
@@ -86,13 +91,16 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(preview_action(self.v, self.bridge, keys).point, BRIDGE["商城"])
         self.assertEqual(preview_action(self.v, self.bridge, keys, shop_claimed=True).point, BRIDGE["舰团"])
         self.assertEqual(preview_action(self.v, self.period, keys, shop_claimed=True).point, MAIN)
-        for frame in (self.hot, self.gifts, self.period):
+        self.assertEqual(preview_action(self.v, self.details, keys).point, (340, 313))
+        self.assertIsNone(preview_action(self.v, self.details, keys, shop_claimed=True).point)
+        for frame in (self.hot, self.gifts, self.period, self.details):
             self.assertIsNone(preview_action(self.v, frame, {"daily_rewards"}).point)
 
     def test_only_verified_card_can_be_clicked(self):
         for number in self.v.files:
             frame = self.v.read(number)
             self.assertEqual(self.v.page(frame, "shop_free"), number == "13d", number)
+            self.assertEqual(self.v.page(frame, "shop_confirm"), number == "13e", number)
             self.assertFalse(self.v.page(frame, "shop_taken"), number)
             self.assertFalse(self.v.shop_reward_dialog(frame), number)
         for x, y, w, h in ((84, 181, 31, 15), (172, 168, 54, 14), (168, 184, 43, 13),
@@ -104,10 +112,23 @@ class ShopTests(unittest.TestCase):
             self.assertNotEqual(preview_action(self.v, frame, {"shop_reward"}).point, SHOP_FREE, (x, y))
             self.assertFalse(self.v.page(frame, "shop_taken"))
 
+    def test_confirmation_requires_free_item_limit_and_enabled_button(self):
+        for x, y, w, h in ((304, 44, 72, 21), (279, 91, 125, 19), (321, 157, 68, 22),
+                           (144, 245, 65, 20), (217, 249, 6, 11), (323, 303, 34, 20),
+                           (245, 300, 42, 27), (395, 300, 42, 27)):
+            frame = bytearray(self.details)
+            color = bytes((40, 222, 255)) if x == 323 else bytes(3)
+            for row in range(y, y + h):
+                start = (row * WIDTH + x) * 3
+                frame[start:start + w * 3] = color * w
+            self.assertFalse(self.v.page(frame, "shop_confirm"), (x, y))
+
     def test_claim_once_then_skip_until_reset(self):
-        frames = [self.bridge, self.hot, self.gifts, self.period, sentinel.reward, self.period, self.bridge]
+        frames = [self.bridge, self.hot, self.gifts, self.period, self.details, sentinel.reward,
+                  self.period, self.bridge]
         self.assertEqual(self.run_shop(frames), "已完成")
-        self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_GIFTS, SHOP_PERIOD, SHOP_FREE, CONFIRM, MAIN])
+        self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_GIFTS, SHOP_PERIOD, SHOP_FREE,
+                                      SHOP_CONFIRM, CONFIRM, MAIN])
         self.assertTrue(claimed(self.week, self.path))
         self.clicks.clear()
         self.trace = None
@@ -116,6 +137,33 @@ class ShopTests(unittest.TestCase):
         self.week = "2027-01-04"
         self.assertEqual(self.run_shop(frames), "已完成")
         self.assertEqual(self.clicks.count(SHOP_FREE), 1)
+        self.assertEqual(self.clicks.count(SHOP_CONFIRM), 1)
+
+    def test_confirmation_alone_does_not_prove_success_or_repeat(self):
+        with self.assertRaisesRegex(RuntimeError, "商城奖励超时"):
+            self.run_shop([self.period, self.details, self.details])
+        self.assertEqual(self.clicks, [SHOP_FREE, SHOP_CONFIRM])
+        self.assertEqual(self.daily.results["shop_reward"], "待核对")
+        self.assertFalse(self.path.exists())
+
+    def test_confirmation_rechecks_before_click(self):
+        # 初次观察和确认前的等待各匹配两帧，点击前最后一帧的按钮文字已变化。
+        changed = bytearray(self.details)
+        for row in range(303, 323):
+            start = (row * WIDTH + 323) * 3
+            changed[start:start + 34 * 3] = bytes((40, 222, 255)) * 34
+        frames = iter([self.details] * 4)
+        with self.assertRaisesRegex(RuntimeError, "点击前界面已变化"):
+            self.run_shop([self.period, lambda: next(frames, changed)])
+        self.assertEqual(self.clicks, [SHOP_FREE])
+        self.assertFalse(self.path.exists())
+
+    def test_stop_after_confirmation_does_not_mark_claimed(self):
+        with self.assertRaisesRegex(RuntimeError, "停止运行"):
+            self.run_shop([self.period, self.details, RuntimeError("已从界面停止运行。")])
+        self.assertEqual(self.clicks, [SHOP_FREE, SHOP_CONFIRM])
+        self.assertFalse(self.path.exists())
+        self.assertEqual(self.daily.results["shop_reward"], "待核对")
 
     def test_unknown_result_is_sampled_but_not_confirmed_or_persisted(self):
         with self.assertRaisesRegex(RuntimeError, "商城奖励超时"):
