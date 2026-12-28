@@ -6,15 +6,18 @@ from .home import HomeTasks
 from .interaction import Interaction
 from .login import LoginTasks
 from .missions import MissionTasks
+from .shop import ShopTasks
 from .steps import FLEET_STEPS, HOME_STEPS, STEP_BY_KEY, selected_steps
 
 
-class Daily(LoginTasks, MissionTasks, FleetTasks, HomeTasks, ArenaTasks, Interaction):
+class Daily(LoginTasks, MissionTasks, ShopTasks, FleetTasks, HomeTasks, ArenaTasks, Interaction):
     def run(self):
         if not self.start():
             return
         if "early_tasks" in self.selected:
             self.execute_step("early_tasks", lambda: self.missions(final=False))
+        if "shop_reward" in self.selected:
+            self.execute_step("shop_reward", self.shop_reward)
         if self.selected & FLEET_STEPS:
             self.fleet()
         if self.selected & HOME_STEPS:
@@ -38,6 +41,8 @@ class Daily(LoginTasks, MissionTasks, FleetTasks, HomeTasks, ArenaTasks, Interac
             if result == "已完成":
                 continue
             if result == "已跳过" and (key == "month" or (key == "sign" and self.sign_already_claimed)):
+                continue
+            if key == "shop_reward" and result == "已跳过" and self.shop_claimed:
                 continue
             self.log(f"保留游戏窗口 · {STEP_BY_KEY[key].label} · {result or '缺少结果'}", flush=True)
             return

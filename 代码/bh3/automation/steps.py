@@ -9,12 +9,14 @@ class Step:
     label: str
     enabled_by_default: bool = False
     spends: bool = False
+    frequency: str = ""
 
 
 STEPS = (
     Step("sign", "每日签到", True),
     Step("month", "月卡领取", True),
     Step("early_tasks", "体力领取"),
+    Step("shop_reward", "商城奖励", True, frequency="每周一次"),
     Step("commissions", "舰团委托回收", spends=True),
     Step("fleet_pool", "舰团奖池", True),
     Step("fleet_contribution", "舰团贡献奖励", True),

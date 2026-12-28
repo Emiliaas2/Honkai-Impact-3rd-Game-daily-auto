@@ -1,0 +1,163 @@
+"""商城入口和免费卡片用实机遮罩图，领后分支只模拟判定结果。"""
+
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch, sentinel
+
+from bh3.automation.daily import Daily
+from bh3.automation.preview import preview_action
+from bh3.automation.replay import replay_run
+from bh3.automation.steps import DEFAULT_STEPS, STEP_BY_KEY
+from bh3.automation.targets import BRIDGE, CONFIRM, MAIN, SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD
+from bh3.automation.vision import Vision, yellow
+from bh3.paths import DEFAULT_FRAMES
+from bh3.storage.debug_trace import DebugTrace
+from bh3.storage.shop_reward import claimed, mark_claimed
+from bh3.windows.win32 import Images, WIDTH
+
+
+class ShopTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        images = Images()
+        images.__enter__()
+        cls.addClassCleanup(images.__exit__, None, None, None)
+        cls.v = Vision(DEFAULT_FRAMES)
+        cls.bridge, cls.hot, cls.gifts, cls.period = (cls.v.read("13" + suffix) for suffix in "abcd")
+
+    def setUp(self):
+        root = TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+        self.path = self.root / "商城奖励.json"
+        self.week = "2026-12-28"
+        self.clicks = []
+        self.trace = Mock()
+
+    def run_shop(self, frames):
+        # 用哨兵模拟已核实的两种结果，不把未采集的领后页面当作实机样本。
+        vision = Mock(wraps=self.v)
+        real_page = self.v.page
+
+        def page(frame, name):
+            if frame is sentinel.taken:
+                return name in {"shop_period", "shop", "shop_taken"}
+            return real_page(frame, name)
+
+        vision.page.side_effect = page
+        vision.shop_reward_dialog.side_effect = lambda frame: frame is sentinel.reward
+        window = Mock()
+        sequence = iter(frames)
+        window.capture.return_value = next(sequence)
+
+        def click(point, **_kwargs):
+            self.clicks.append(point)
+            window.capture.return_value = next(sequence)
+
+        window.click.side_effect = click
+        args = SimpleNamespace(steps=["shop_reward"])
+        self.daily = Daily(vision, window, self.root, args, self.trace)
+        self.daily.shop_record = self.path
+        self.daily.log = Mock()
+        with patch("bh3.automation.interaction.time") as clock, \
+                patch("bh3.automation.interaction.pressed", return_value=False), \
+                patch("bh3.automation.interaction.yellow",
+                      side_effect=lambda f, p: p == MAIN if f is sentinel.taken else yellow(f, p)), \
+                patch("bh3.automation.shop.shop_week", return_value=self.week):
+            clock.monotonic.return_value = 0.0
+
+            def advance(seconds):
+                clock.monotonic.return_value += seconds
+
+            clock.sleep.side_effect = advance
+            self.daily.run()
+        return self.daily.results["shop_reward"]
+
+    def test_selection_and_preview(self):
+        self.assertIn("shop_reward", DEFAULT_STEPS)
+        self.assertFalse(STEP_BY_KEY["shop_reward"].spends)
+        keys = {"early_tasks", "shop_reward", "commissions"}
+        self.assertEqual(preview_action(self.v, self.bridge, keys).point, BRIDGE["任务"])
+        keys.remove("early_tasks")
+        self.assertEqual(preview_action(self.v, self.bridge, keys).point, BRIDGE["商城"])
+        self.assertEqual(preview_action(self.v, self.bridge, keys, shop_claimed=True).point, BRIDGE["舰团"])
+        self.assertEqual(preview_action(self.v, self.period, keys, shop_claimed=True).point, MAIN)
+        for frame in (self.hot, self.gifts, self.period):
+            self.assertIsNone(preview_action(self.v, frame, {"daily_rewards"}).point)
+
+    def test_only_verified_card_can_be_clicked(self):
+        for number in self.v.files:
+            frame = self.v.read(number)
+            self.assertEqual(self.v.page(frame, "shop_free"), number == "13d", number)
+            self.assertFalse(self.v.page(frame, "shop_taken"), number)
+            self.assertFalse(self.v.shop_reward_dialog(frame), number)
+        for x, y, w, h in ((84, 181, 31, 15), (172, 168, 54, 14), (168, 184, 43, 13),
+                           (215, 186, 18, 9), (181, 208, 36, 19), (145, 205, 34, 28)):
+            frame = bytearray(self.period)
+            for row in range(y, y + h):
+                start = (row * WIDTH + x) * 3
+                frame[start:start + w * 3] = bytes(w * 3)
+            self.assertNotEqual(preview_action(self.v, frame, {"shop_reward"}).point, SHOP_FREE, (x, y))
+            self.assertFalse(self.v.page(frame, "shop_taken"))
+
+    def test_claim_once_then_skip_until_reset(self):
+        frames = [self.bridge, self.hot, self.gifts, self.period, sentinel.reward, self.period, self.bridge]
+        self.assertEqual(self.run_shop(frames), "已完成")
+        self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_GIFTS, SHOP_PERIOD, SHOP_FREE, CONFIRM, MAIN])
+        self.assertTrue(claimed(self.week, self.path))
+        self.clicks.clear()
+        self.trace = None
+        self.assertEqual(self.run_shop([self.bridge]), "已跳过")
+        self.assertEqual(self.clicks, [])
+        self.week = "2027-01-04"
+        self.assertEqual(self.run_shop(frames), "已完成")
+        self.assertEqual(self.clicks.count(SHOP_FREE), 1)
+
+    def test_unknown_result_is_sampled_but_not_confirmed_or_persisted(self):
+        with self.assertRaisesRegex(RuntimeError, "商城奖励超时"):
+            self.run_shop([self.bridge, self.hot, self.gifts, self.period, self.period])
+        self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_GIFTS, SHOP_PERIOD, SHOP_FREE])
+        self.assertEqual(self.daily.results["shop_reward"], "待核对")
+        self.assertFalse(self.path.exists())
+        self.assertEqual(sum(call.args[0] == "结果取样" for call in self.trace.record.call_args_list), 3)
+
+    def test_limit_reached_before_or_after_free_click(self):
+        self.assertEqual(self.run_shop([self.period, sentinel.taken, self.bridge]), "已完成")
+        self.assertEqual(self.clicks, [SHOP_FREE, MAIN])
+        self.assertTrue(claimed(self.week, self.path))
+        self.week = "2027-01-04"
+        self.clicks.clear()
+        self.assertEqual(self.run_shop([self.bridge, self.gifts, sentinel.taken, self.bridge]), "已跳过")
+        self.assertEqual(self.clicks, [BRIDGE["商城"], SHOP_PERIOD, MAIN])
+        self.assertTrue(claimed(self.week, self.path))
+
+    def test_unknown_card_is_not_cached(self):
+        card = bytearray(self.period)
+        for row in range(205, 233):
+            start = (row * WIDTH + 180) * 3
+            card[start:start + 40 * 3] = bytes((40, 222, 255)) * 40
+        self.assertEqual(self.run_shop([card, self.bridge]), "已跳过")
+        self.assertEqual(self.clicks, [MAIN])
+        self.assertFalse(self.path.exists())
+
+    def test_limit_uses_two_glyphs_from_the_reference(self):
+        self.assertEqual(self.v.shop_count(self.period), 0)
+        for digit, count in ((self.v.shop_one, 1), (set(), None)):
+            with patch("bh3.automation.vision.shop_digits", return_value=digit | self.v.shop_suffix):
+                self.assertEqual(self.v.shop_count(self.period), count)
+                self.assertFalse(self.v.page(self.period, "shop_free"))
+
+    def test_cached_skip_replay_is_independent_of_real_state(self):
+        mark_claimed(self.week, self.path)
+        self.trace = DebugTrace(self.root, kind="运行")
+        self.trace.record("本轮计划", "本轮任务", 模式="run", 任务=["shop_reward"], 委托上限=1)
+        self.assertEqual(self.run_shop([self.bridge]), "已跳过")
+        self.trace.record("完成", "返回舰桥")
+        with patch("bh3.automation.shop.claimed", side_effect=AssertionError("回放读取周记录")), \
+                patch("bh3.automation.shop.mark_claimed", side_effect=AssertionError("回放写入周记录")), \
+                redirect_stdout(StringIO()):
+            self.assertEqual(replay_run(self.v, self.trace.directory), 0)

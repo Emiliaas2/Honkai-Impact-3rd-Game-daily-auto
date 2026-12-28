@@ -50,6 +50,9 @@ class LoginTasks:
                 entry.append(self.guard("work_dispatch_unavailable"))
                 entry.append(self.guard("work_dispatch", "work_dispatch_cancel"))
             self.log("正在识别当前游戏页面。若停在未识别的弹窗，请先在游戏中处理。", flush=True)
+        if self.selected == {"shop_reward"} and "shop" not in recovery:
+            recovery += ("shop",)
+            entry.append(self.guard("shop", point=MAIN))
         if self.selected == {"arena_sweep"} or getattr(self.args, "resume", False):
             recovery += ("arena",)
             entry.append(arena_page)
@@ -57,6 +60,10 @@ class LoginTasks:
         current, frame = self.wait("进入游戏入口或游戏内页面", *entry, timeout=LOGIN_TIMEOUT,
                                    stable_for=1, during_login=True)
         page = (pages + recovery)[current]
+        if page == "shop" and self.selected == {"shop_reward"}:
+            self.execute_step("shop_reward", lambda: self.shop_reward(in_shop=True))
+            self.selected -= {"shop_reward"}
+            return True
         if page == "arena":
             if self.selected == {"arena_sweep"} and self.arena_open():
                 self.execute_step("arena_sweep", self.arena_screen)

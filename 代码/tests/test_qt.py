@@ -126,7 +126,7 @@ class WindowTests(unittest.TestCase):
     def test_preview_disables_cleanup_until_finished(self, worker):
         window = self.window
         self.assertFalse(window.timer.isActive())
-        self.assertEqual(len(window.selected()), 14)
+        self.assertEqual(len(window.selected()), 15)
         self.assertIn("arena_sweep", window.selected())
         window.set_selection(["work_dispatch"])
         fake = worker.return_value
@@ -141,6 +141,25 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(window.timer.isActive())
         self.assertEqual(window.stage.text(), "预演完成")
         self.assertTrue(window.cleanup_button.isEnabled())
+
+    def test_weekly_shop_defaults_and_saved_selection(self):
+        from bh3.storage.task_presets import TaskSelection
+
+        window = self.window
+        self.assertEqual(window.checks["shop_reward"].text(), "商城奖励")
+        self.assertEqual(window.selected()[2:5], ["early_tasks", "shop_reward", "commissions"])
+        window.saved_presets = {"原有选择": TaskSelection(("sign", "daily_rewards"))}
+        window.refresh_presets()
+        for name in ("只领奖", "完整日常（含消耗）"):
+            window.clear.click()
+            window.use_preset(window.preset_box.findText(name))
+            self.assertIn("shop_reward", window.selected())
+        window.use_preset(window.preset_box.findText("原有选择"))
+        self.assertEqual(window.selected(), ["sign", "daily_rewards"])
+        window.clear.click()
+        window.checks["shop_reward"].click()
+        self.assertEqual(window.selected(), ["shop_reward"])
+        self.assertTrue(window.run_button.isEnabled())
 
     @patch("bh3.desktop.qt_run.Worker")
     def test_replay_loads_latest_usable_image_per_poll(self, worker):

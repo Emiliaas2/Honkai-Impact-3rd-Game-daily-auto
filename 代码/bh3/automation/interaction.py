@@ -75,12 +75,13 @@ class Interaction:
             self.last = frame
         return frame
 
-    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False):
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, sample_at=()):
         self.stage = label
         if self.trace:
             self.trace.record("等待界面", label)
-        since = self.running_time()
-        deadline = since + timeout
+        started = since = self.running_time()
+        deadline = started + timeout
+        sample_index = 0
         previous = None
         while self.running_time() < deadline:
             try:
@@ -91,6 +92,9 @@ class Interaction:
                 continue
             current = next((i for i, check in enumerate(conditions) if check(frame)), None)
             now = self.running_time()
+            if self.trace and sample_index < len(sample_at) and now - started >= sample_at[sample_index]:
+                self.trace.record("结果取样", label, frame)
+                sample_index += 1
             if current != previous:
                 since = now
             elif current is not None and now - since >= (stable_for(frame) if callable(stable_for) else stable_for):

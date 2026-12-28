@@ -89,6 +89,13 @@ class SafetyTests(unittest.TestCase):
             daily.close_after_full_run()
             daily.window.close_game.assert_called_once_with()
 
+        for claimed in (False, True):
+            daily = completed()
+            daily.results["shop_reward"] = "已跳过"
+            daily.shop_claimed = claimed
+            daily.close_after_full_run()
+            self.assertEqual(daily.window.close_game.called, claimed)
+
         for options in (dict(resume=True), dict(run=False, debug=True), dict(run=False),
                         dict(steps=["sign"]), dict(steps=list(STEP_BY_KEY)[:-1])):
             daily = completed(**options)

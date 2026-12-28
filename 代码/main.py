@@ -17,7 +17,8 @@ from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
 from bh3.automation.regression import TASK_BY_FRAME, check_samples, sample_action
 from bh3.automation.targets import (
-    BACK, BRIDGE, CONFIRM, ENTER_GAME, EXPEDITION_CLAIM, HOME_GOLD_POINT, MAIN, RECYCLE_SUBMIT, WORK_DISPATCH_CONFIRM,
+    BACK, BRIDGE, CONFIRM, ENTER_GAME, EXPEDITION_CLAIM, HOME_GOLD_POINT, MAIN, RECYCLE_SUBMIT,
+    SHOP_FREE, SHOP_GIFTS, SHOP_PERIOD, WORK_DISPATCH_CONFIRM,
 )
 from bh3.automation.steps import STEP_BY_KEY, check_cancel, selected_steps
 from bh3.automation.vision import (
@@ -29,6 +30,7 @@ from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENT
 from bh3.runtime.worker import restore_worker_output
 from bh3.storage.debug_trace import DebugTrace, LiveTrace
 from bh3.storage.run_history import select_run
+from bh3.storage.shop_reward import claimed, shop_week
 from bh3.windows.game_lock import GameBusy, exclusive_game
 from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed, write_preview
 
@@ -51,6 +53,10 @@ FIXTURES = {
     11: ("tasks_other", "从作战奖励切换到作战任务", TASKS_CATEGORY_POINT),
     12: ("tasks", "一键领取", (623, 63)),
     13: ("tasks", "主菜单", MAIN),
+    "13a": ("shop_entry", "舰桥 商城", BRIDGE["商城"]),
+    "13b": ("shop_hot", "商城 礼包", SHOP_GIFTS),
+    "13c": ("shop_gifts", "商城 周期", SHOP_PERIOD),
+    "13d": ("shop_free", "吼姆秘宝 免费", SHOP_FREE),
     14: ("bridge", "舰团", BRIDGE["舰团"]),
     15: ("hall", "委托回收", (266, 353)),
     16: ("recycle", "委托回收 第一格提交", RECYCLE_SUBMIT),
@@ -304,7 +310,8 @@ def interact(args, vision):
                     instance.close_after_full_run()
         else:
             image = instance.read()
-            action = preview_action(vision, image, selected_steps(args))
+            keys = selected_steps(args)
+            action = preview_action(vision, image, keys, shop_claimed="shop_reward" in keys and claimed(shop_week()))
             if vision.page(image, "login"):
                 image = instance.last = login_preview(image)
             print(action.label)

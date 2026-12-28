@@ -75,8 +75,11 @@ class ReplayTrace:
 
 
 class ReplayDaily(Daily):
+    shop_record = None
+
     def __init__(self, vision, directory, args, entries, terminal):
         super().__init__(vision, None, directory, args, ReplayTrace())
+        self.shop_claimed = any(e.get("事件") == "商城周记录" and e.get("步骤") == "本周已领取" for e in entries)
         self.chunks = iter(segments(entries))
         self.chunk = next(self.chunks)
         self.position = 0
@@ -105,8 +108,8 @@ class ReplayDaily(Daily):
             raise ReplayGap("这一段缺少可用截图。")
         return self.last
 
-    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, probe=False):
-        del timeout, stable_for, during_login
+    def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, probe=False, sample_at=()):
+        del timeout, stable_for, during_login, sample_at
         self.stage = label
         print(f"等待 · {label}", flush=True)
         has_terminal_frame = False

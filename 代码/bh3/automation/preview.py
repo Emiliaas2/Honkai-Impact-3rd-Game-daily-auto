@@ -19,6 +19,8 @@ class PreviewStop(Exception):
 
 
 class Preview(Daily):
+    shop_record = None
+
     def __init__(self, vision, image, selection, *, replay_time=None):
         args = SimpleNamespace(steps=selection, commissions=1, replay_time=replay_time)
         super().__init__(vision, None, None, args)
@@ -55,6 +57,7 @@ class Preview(Daily):
         tasks = {"early_tasks", "daily_rewards"}
         sweep = {"material_sweep"}
         routes = (
+            ("shop", {"shop_reward"}, lambda: self.shop_reward(in_shop=True)),
             ("recycle_confirm", {"commissions"}, self.confirm_commission),
             ("expedition_dispatch", {"expedition_dispatch"}, self.confirm_expedition),
             ("work_dispatch", {"work_dispatch"}, self.work_dialog),
@@ -114,7 +117,7 @@ class Preview(Daily):
         return Action(self.note)
 
 
-def preview_action(vision, image, selection=None, *, replay_time=None):
+def preview_action(vision, image, selection=None, *, replay_time=None, shop_claimed=False):
     if selection is None:
         if vision.page(image, "mail"):
             return Action("邮件一键领取入口待实测", (606, 345))
@@ -123,7 +126,9 @@ def preview_action(vision, image, selection=None, *, replay_time=None):
         if vision.page(image, "month"):
             selection.discard("sign")
     try:
-        return Preview(vision, image, selection, replay_time=replay_time).inspect()
+        preview = Preview(vision, image, selection, replay_time=replay_time)
+        preview.shop_claimed = shop_claimed
+        return preview.inspect()
     except PreviewStop as stop:
         return stop.args[0]
     except RuntimeError as error:

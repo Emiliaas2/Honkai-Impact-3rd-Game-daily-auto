@@ -60,6 +60,17 @@ REGIONS = {
     "tasks_category_inactive": (11, 47, 63, 51, 17, 13),
     "tasks_claim": (75, 587, 52, 66, 21, 16),
     "tasks_done": (77, 587, 52, 66, 21, 14),
+    "shop_cart": ("13a", 42, 235, 18, 16, 44),
+    "shop_label": ("13a", 72, 235, 24, 14, 48),
+    "shop_hot_tab": ("13b", 86, 55, 28, 17, 18),
+    "shop_gifts_tab": ("13b", 86, 100, 27, 16, 18),
+    "shop_gifts_selected": ("13c", 86, 100, 27, 16, 18),
+    "shop_limited_tab": ("13c", 85, 140, 29, 17, 20),
+    "shop_period_tab": ("13c", 85, 181, 29, 15, 18),
+    "shop_period_selected": ("13d", 85, 181, 29, 15, 20),
+    "shop_chest": ("13d", 172, 168, 54, 14, 20),
+    "shop_weekly": ("13d", 168, 185, 42, 11, 20),
+    "shop_free_text": ("13d", 182, 209, 33, 18, 15),
     "daily_done": (79, 266, 309, 217, 25, 16),
     "mail": (84, 221, 8, 93, 23, 16),
     "mail_claim": (83, 545, 327, 109, 24, 20),
@@ -349,6 +360,19 @@ def frame_key(token):
     return int(token) if token.isdecimal() else token
 
 
+def shop_digits(image, dx=0, dy=0):
+    """只提取吼姆秘宝「本周限购」右侧的黄色字形，忽略截图的标注框。"""
+    ink = set()
+    for y in range(8):
+        offset = ((186 + dy + y) * WIDTH + 217 + dx) * 3
+        for x in range(13):
+            i = offset + x * 3
+            b, g, r = image[i:i + 3]
+            if min(r, g) - b > 90:
+                ink.add((x, y))
+    return ink
+
+
 class Vision:
     def __init__(self, directory):
         self.files = {}
@@ -383,6 +407,14 @@ class Vision:
                 self.reduce_label_mask = tab_ink(image, REDUCE_LABEL_BOX)
             elif name == "month_bonus_days":
                 self.month_bonus_digit = tab_ink(image, MONTH_BONUS_DAY_BOX)
+            elif name == "shop_period_selected":
+                self.shop_tabs = [(box, tab_ink(image, box)) for box in
+                                  (REGIONS["shop_gifts_selected"][1:5], REGIONS[name][1:5])]
+                # 图 13d 的 0/1 同时提供 0 和 1 两种字形。
+                digits = shop_digits(image)
+                self.shop_zero = {(x, y) for x, y in digits if x < 5}
+                self.shop_one = {(x - 8, y) for x, y in digits if x >= 8}
+                self.shop_suffix = {(x, y) for x, y in digits if x >= 5}
             elif name == "work_notice_clear":
                 self._load_clock(image)
             self.patterns[name] = Pattern(image, region)
@@ -450,10 +482,51 @@ class Vision:
                 return False
         return True
 
+    def shop_count(self, image):
+        for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+            ink = shop_digits(image, dx, dy)
+            suffix = {(x, y) for x, y in ink if x >= 5}
+            if not suffix or len(suffix & self.shop_suffix) < 0.75 * len(suffix | self.shop_suffix):
+                continue
+            digit = ink - suffix
+            for value, expected in enumerate((self.shop_zero, self.shop_one)):
+                if expected and len(digit & expected) >= 0.8 * len(digit | expected):
+                    return value
+        return None
+
+    def shop_reward_dialog(self, image):
+        # 仅在点过免费后检查共用「获得奖励」弹窗，并核对压暗的商城标签。
+        if not self.benefit_reward(image, REWARD_CONFIRM):
+            return False
+        for box, expected in self.shop_tabs:
+            actual = tab_ink(image, box)
+            if not expected or len(actual & expected) < 0.65 * len(actual | expected):
+                return False
+        return True
+
     def page(self, image, name):
         match = lambda key: self.has(image, key)
         if name == "bridge":
             return match("bridge_task") and match("bridge_attack") and not self.page(image, "login_overlay")
+        if name == "shop_entry":
+            return self.page(image, "bridge") and (match("shop_cart") or match("shop_label"))
+        if name == "shop":
+            return any(self.page(image, page) for page in ("shop_hot", "shop_gifts", "shop_period"))
+        if name in ("shop_hot", "shop_gifts", "shop_period"):
+            if not yellow(image, (28, 16)) or not yellow(image, (122, 18)):
+                return False
+            if name == "shop_hot":
+                return match("shop_hot_tab") and match("shop_gifts_tab")
+            if name == "shop_gifts":
+                return match("shop_gifts_selected") and match("shop_limited_tab") and match("shop_period_tab")
+            return match("shop_gifts_selected") and match("shop_period_selected")
+        if name in ("shop_free", "shop_taken"):
+            if not (self.page(image, "shop_period") and match("shop_chest") and match("shop_weekly")):
+                return False
+            if name == "shop_free":
+                return (match("shop_free_text") and yellow(image, (165, 219)) and yellow(image, (232, 219))
+                        and self.shop_count(image) == 0)
+            return not match("shop_free_text") and self.shop_count(image) == 1
         if name == "login_overlay":
             return self.page(image, "login_event") or weekly_settlement(image)
         if name == "weekly_settlement":

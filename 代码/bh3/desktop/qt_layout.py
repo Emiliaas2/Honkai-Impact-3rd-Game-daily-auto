@@ -27,7 +27,7 @@ GROUPS = (
     ("舰团", ("fleet_pool", "fleet_contribution", "commissions")),
     ("家园", ("home_gold", "expedition_rewards", "work_rewards", "expedition_dispatch", "work_dispatch")),
     ("出击", ("arena_sweep", "material_sweep")),
-    ("日常", ("early_tasks", "daily_rewards")),
+    ("日常", ("early_tasks", "shop_reward", "daily_rewards")),
 )
 
 
@@ -231,6 +231,8 @@ class DailyLayout(QMainWindow):
                 line.addWidget(check, 1)
                 if step.spends:
                     line.addWidget(label("消耗资源", "cost"))
+                if step.frequency:
+                    line.addWidget(label(step.frequency, "muted"))
                 group.addLayout(line)
             if "commissions" in keys:
                 self.commission_row = QWidget()

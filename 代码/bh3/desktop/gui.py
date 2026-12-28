@@ -134,13 +134,14 @@ class Window:
         reward_index = resource_index = 0
         for i, step in enumerate(STEPS):
             if step.spends:
-                x, y = 460, 109 + resource_index * 28
+                x, y, height = 460, 109 + resource_index * 28, 25
                 resource_index += 1
             else:
-                x, y = 43, 109 + reward_index * 25
+                x, y, height = 43, 109 + reward_index * 22, 22
                 reward_index += 1
             ident = 200 + i
-            self.checks[step.key] = self.control("BUTTON", step.label, (x, y, 348, 25), TAB | 3, ident)
+            title = f"{step.label}（{step.frequency}）" if step.frequency else step.label
+            self.checks[step.key] = self.control("BUTTON", title, (x, y, 348, height), TAB | 3, ident)
             send(self.checks[step.key], SET_CHECK, 1, 0)
         self.control("STATIC", "委托上限", (461, 257, 90, 25))
         self.control("EDIT", "1", (549, 253, 54, 27), TAB | 0x2000, COUNT, extra=0x200)
