@@ -30,7 +30,7 @@ from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENT
 from bh3.runtime.worker import restore_worker_output
 from bh3.storage.debug_trace import DebugTrace, LiveTrace
 from bh3.storage.run_history import select_run
-from bh3.storage.shop_reward import claimed, shop_week
+from bh3.storage.weekly_reward import FLEET_STATE, SHOP_STATE, claimed, reward_week
 from bh3.windows.game_lock import GameBusy, exclusive_game
 from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed, write_preview
 
@@ -75,6 +75,7 @@ FIXTURES = {
     26: ("pool", "返回舰团", BACK),
     27: ("hall", "舰团贡献", (499, 353)),
     28: ("contribution", "检查可领档位", (39, 286)),
+    "28a": ("contribution", "领取舰团贡献 5000 档水晶", (39, 107)),
     29: ("contribution_reward", "贡献奖励确定", CONFIRM),
     30: ("contribution", "主菜单", MAIN),
     31: ("contribution", "贡献领取完毕", MAIN),
@@ -314,7 +315,10 @@ def interact(args, vision):
         else:
             image = instance.read()
             keys = selected_steps(args)
-            action = preview_action(vision, image, keys, shop_claimed="shop_reward" in keys and claimed(shop_week()))
+            week = reward_week()
+            action = preview_action(vision, image, keys,
+                                    shop_claimed="shop_reward" in keys and claimed(week, SHOP_STATE),
+                                    fleet_claimed="fleet_contribution" in keys and claimed(week, FLEET_STATE))
             if vision.page(image, "login"):
                 image = instance.last = login_preview(image)
             print(action.label)

@@ -1,11 +1,16 @@
 """舰团委托、奖池与贡献奖励。"""
 
+from bh3.storage.weekly_reward import FLEET_STATE, claimed, mark_claimed, reward_week
+
 from .resources import commissions_left
 from .targets import BACK, CONFIRM, MAIN, RECYCLE_FIRST, RECYCLE_SUBMIT, TIER_OFFSETS
 from .vision import yellow
 
 
 class FleetTasks:
+    fleet_record = FLEET_STATE
+    fleet_claimed = False
+
     def commissions(self):
         first_card = self.guard("recycle", "recycle_first_card")
         first_selected = self.guard("recycle", "recycle_first_selected")
@@ -56,23 +61,35 @@ class FleetTasks:
         return self.confirm_resource("提交当前委托", self.guard("recycle_confirm"), (429, 298), (248, 298))
 
     def fleet(self):
-        self.bridge("舰团")
-        self.fleet_hall()
+        if "fleet_contribution" in self.selected and self.fleet_record is not None:
+            self.fleet_claimed = claimed(reward_week(), self.fleet_record)
+        skip = "fleet_contribution" in self.selected and self.fleet_claimed
+        if skip and self.trace:
+            self.trace.record("舰团贡献周记录", "本周已领取")
+        if not skip or self.selected & {"commissions", "fleet_pool"}:
+            self.bridge("舰团")
+            self.fleet_hall()
+        if skip:
+            self.report_result("fleet_contribution", "已跳过", "本周舰团贡献最高档已领取。")
+
+    def contribution_pending(self):
+        return "fleet_contribution" in self.selected and not self.fleet_claimed
 
     def fleet_hall(self):
         if self.selected & {"commissions", "fleet_pool"}:
             self.tap("委托回收入口", (266, 353), self.guard("hall"))
             self.recycle_screen()
-            if not self.selected & {"fleet_pool", "fleet_contribution"}:
+            if "fleet_pool" not in self.selected and not self.contribution_pending():
                 return
-        if "fleet_contribution" in self.selected:
+        if self.contribution_pending():
             self.tap("舰团贡献入口", (499, 353), self.guard("hall"))
             self.contribution_screen()
         else:
             self.tap("舰团主菜单", MAIN, self.guard("hall"))
 
     def contribution_screen(self):
-        self.execute_step("fleet_contribution", self.contributions)
+        if self.contribution_pending():
+            self.execute_step("fleet_contribution", self.contributions)
         self.tap("舰团主菜单", MAIN, self.guard("contribution"))
 
     def recycle_screen(self):
@@ -80,7 +97,7 @@ class FleetTasks:
             self.execute_step("commissions", self.commissions)
         if "fleet_pool" in self.selected:
             self.execute_step("fleet_pool", self.fleet_pool)
-        elif "fleet_contribution" in self.selected:
+        elif self.contribution_pending():
             self.tap("委托回收返回舰团大厅", BACK, self.guard("recycle"))
         else:
             self.tap("委托回收主菜单", MAIN, self.guard("recycle"))
@@ -101,22 +118,31 @@ class FleetTasks:
 
     def contributions(self):
         reward = self.guard("contribution_reward", point=CONFIRM)
-        for _ in range(5):
-            _, frame = self.wait("舰团贡献档位", self.guard("contribution"))
-            offset = next((dy for dy in TIER_OFFSETS if self.tier_available(frame, dy)), None)
-            if offset is None:
-                return
+        week = reward_week()
+        top = TIER_OFFSETS[0]
+        _, frame = self.wait("舰团贡献档位", self.guard("contribution"), stable_for=0.5)
+        # 先领低档，每档至多点一次，避免顶档先完成后遗漏其他奖励。
+        for offset in reversed(TIER_OFFSETS):
+            if self.v.tier_reached(frame, top) and self.v.tier_done(frame, top):
+                break
+            if not self.v.tier_available(frame, offset):
+                continue
             self.tap("舰团贡献奖励档位", (39, 286 + offset),
-                     lambda image: self.tier_available(image, offset))
+                     lambda image: self.v.tier_available(image, offset))
 
-            def claimed(image):
-                return self.v.page(image, "contribution") and self.v.has(image, "tier_done", dy=offset)
+            def received(image):
+                return self.v.page(image, "contribution") and self.v.tier_done(image, offset)
 
-            result, _ = self.wait("舰团贡献领取结果", reward, claimed)
+            result, frame = self.wait("舰团贡献领取结果", reward, received)
             if result == 0:
                 self.dismiss_reward("contribution_reward", "舰团贡献奖励确定")
-                self.wait("舰团贡献档位已领取", claimed)
+                _, frame = self.wait("舰团贡献档位已领取", received)
 
-    def tier_available(self, frame, dy):
-        return (self.v.page(frame, "contribution") and self.v.has(frame, "tier_reached", dy=dy)
-                and not self.v.has(frame, "tier_done", dy=dy))
+        if self.v.tier_reached(frame, top):
+            if not self.v.tier_done(frame, top):
+                self.report_result("fleet_contribution", "待核对", "未识别到 5000 档水晶或已领绿勾。")
+                return
+            if self.fleet_record is not None:
+                mark_claimed(week, self.fleet_record)
+            self.fleet_claimed = True
+            self.report_result("fleet_contribution", "已完成", "已核对 5000 档绿勾，本周舰团贡献奖励已领完。")

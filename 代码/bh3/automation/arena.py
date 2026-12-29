@@ -41,18 +41,28 @@ class ArenaTasks:
         self.arena_screen()
 
     def arena_feedback(self):
-        # 难度解锁可能紧接结算出现。每种弹窗至多处理一次，不重试消耗。
+        # 结算动画尚未播完时「确定」已经亮起，第一次点击有时只跳过动画。
+        # 延长结算页稳定时间，仅允许补点一次「确定」，不重试减负。
         pending = [(arena_result, "记忆战场结算确定", CONFIRM_RESULT),
                    (arena_unlock, "关闭战场难度开启提示", DISMISS_UNLOCK)]
-        for turn in range(2):
+        confirmed = False
+        while pending:
             checks = [item[0] for item in pending]
-            if turn:
+            if confirmed or len(pending) < 2:
                 checks.append(arena_page)
-            index, _ = self.wait("记忆战场减负结果", *checks, stable_for=0.45)
+            index, _ = self.wait("记忆战场减负结果", *checks,
+                                 stable_for=lambda im: 1.25 if arena_result(im) else 0.45)
             if index == len(pending):
-                break
+                return
             guard, label, point = pending.pop(index)
-            self.tap(label, point, guard)
+            if guard is arena_result and confirmed:
+                # 补点前若已进入下一页，交给后续的难度提示或首领进度检查。
+                self.tap(label, point, guard, already_there=lambda im: arena_unlock(im) or arena_page(im))
+            else:
+                self.tap(label, point, guard)
+                if guard is arena_result:
+                    confirmed = True
+                    pending.append((arena_result, "记忆战场结算再次确定", CONFIRM_RESULT))
 
     def arena_screen(self):
         branch, frame = self.wait("记忆战场首领进度和减负按钮", lambda im: read_arena(im) is not None,

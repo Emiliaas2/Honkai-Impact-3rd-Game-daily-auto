@@ -3,12 +3,42 @@
 import unittest
 from unittest.mock import patch
 
+from bh3.automation.targets import TIER_OFFSETS
 from bh3.automation.vision import REGIONS, Pattern, Vision, tab_ink
 from bh3.paths import DEFAULT_FRAMES
 from bh3.windows.win32 import WIDTH, Images
 
 
 class VisionTests(unittest.TestCase):
+    def test_contribution_top_reward_and_four_lower_checks(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            ready, done = vision.read("28a"), vision.read(31)
+        for i, offset in enumerate(TIER_OFFSETS):
+            with self.subTest(offset=offset):
+                self.assertTrue(vision.tier_reached(ready, offset))
+                self.assertEqual(vision.tier_done(ready, offset), i != 0)
+                self.assertEqual(vision.tier_available(ready, offset), i == 0)
+                self.assertTrue(vision.tier_reached(done, offset))
+                self.assertTrue(vision.tier_done(done, offset))
+                self.assertFalse(vision.tier_available(done, offset))
+
+    def test_top_reward_requires_contribution_title_progress_and_bright_crystal(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            ready, done = vision.read("28a"), vision.read(31)
+        top = TIER_OFFSETS[0]
+        for state, source in (("contribution", ready), ("tier_top_reached", ready),
+                              ("tier_top_ready", ready), ("tier_top_done", done)):
+            with self.subTest(occluded=state):
+                frame = bytearray(source)
+                _, x, y, width, height, _ = REGIONS[state]
+                for row in range(y, y + height):
+                    start = (row * WIDTH + x) * 3
+                    frame[start:start + width * 3] = bytes(width * 3)
+                self.assertFalse(vision.tier_available(frame, top))
+                self.assertFalse(vision.tier_done(frame, top))
+
     def test_shared_frames_are_decoded_once_including_non_adjacent_regions(self):
         with Images(), patch.object(Images, "from_file", wraps=Images.from_file) as read:
             vision = Vision(DEFAULT_FRAMES)

@@ -44,6 +44,8 @@ class Daily(LoginTasks, MissionTasks, ShopTasks, FleetTasks, HomeTasks, ArenaTas
                 continue
             if key == "shop_reward" and result == "已跳过" and self.shop_claimed:
                 continue
+            if key == "fleet_contribution" and result == "已跳过" and self.fleet_claimed:
+                continue
             self.log(f"保留游戏窗口 · {STEP_BY_KEY[key].label} · {result or '缺少结果'}", flush=True)
             return
         try:

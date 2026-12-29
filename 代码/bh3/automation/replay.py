@@ -76,10 +76,12 @@ class ReplayTrace:
 
 class ReplayDaily(Daily):
     shop_record = None
+    fleet_record = None
 
     def __init__(self, vision, directory, args, entries, terminal):
         super().__init__(vision, None, directory, args, ReplayTrace())
         self.shop_claimed = any(e.get("事件") == "商城周记录" and e.get("步骤") == "本周已领取" for e in entries)
+        self.fleet_claimed = any(e.get("事件") == "舰团贡献周记录" and e.get("步骤") == "本周已领取" for e in entries)
         self.chunks = iter(segments(entries))
         self.chunk = next(self.chunks)
         self.position = 0

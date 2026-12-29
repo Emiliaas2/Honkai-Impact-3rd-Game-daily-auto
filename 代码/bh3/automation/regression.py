@@ -6,7 +6,7 @@ from .arena_vision import Arena, arena_card, read_arena
 from .expedition import expedition_buttons
 from .preview import preview_action
 from .resources import commissions_left
-from .targets import HOME_GOLD_POINT
+from .targets import HOME_GOLD_POINT, TIER_OFFSETS
 from .vision import exhausted_cards, full_gold_icon
 
 
@@ -18,7 +18,7 @@ ACTION_FRAMES = {
     "shop_reward": ("13a", "13b", "13c", "13d", "13e", "13f", "13g"),
     "commissions": (14, 15, 18, 22),
     "fleet_pool": (23, 24, 25, 26),
-    "fleet_contribution": (27, 29, 30, 31),
+    "fleet_contribution": (27, "28a", 29, 30, 31),
     "home_gold": (32, 33, 34, 54),
     "expedition_rewards": (35, 36, 37),
     "expedition_dispatch": (38, 39, "40a", 41, 42, "42a"),
@@ -49,6 +49,9 @@ def check_samples(vision):
         7: vision.benefit_state(vision.read(7), "month") == "done",
         16: commissions_left(vision.read(16)) is None,
         19: commissions_left(vision.read(19)) == 2,
+        "28a": vision.tier_available(vision.read("28a"), TIER_OFFSETS[0]),
+        31: all(vision.tier_reached(vision.read(31), dy) and vision.tier_done(vision.read(31), dy)
+                for dy in TIER_OFFSETS),
         34: full_gold_icon(vision.read(34), HOME_GOLD_POINT),
         39: (expedition_buttons(vision, before, "expedition_new") == 4
              and expedition_buttons(vision, before, "expedition_active") == 0),

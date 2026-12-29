@@ -21,6 +21,7 @@ class PreviewStop(Exception):
 
 class Preview(Daily):
     shop_record = None
+    fleet_record = None
 
     def __init__(self, vision, image, selection, *, replay_time=None):
         args = SimpleNamespace(steps=selection, commissions=1, replay_time=replay_time)
@@ -126,7 +127,7 @@ class Preview(Daily):
         return Action(self.note)
 
 
-def preview_action(vision, image, selection=None, *, replay_time=None, shop_claimed=False):
+def preview_action(vision, image, selection=None, *, replay_time=None, shop_claimed=False, fleet_claimed=False):
     if selection is None:
         if vision.page(image, "mail"):
             return Action("邮件一键领取入口待实测", (606, 345))
@@ -137,6 +138,7 @@ def preview_action(vision, image, selection=None, *, replay_time=None, shop_clai
     try:
         preview = Preview(vision, image, selection, replay_time=replay_time)
         preview.shop_claimed = shop_claimed
+        preview.fleet_claimed = fleet_claimed
         return preview.inspect()
     except PreviewStop as stop:
         return stop.args[0]

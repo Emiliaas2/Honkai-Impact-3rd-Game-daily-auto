@@ -27,6 +27,7 @@ SIGN_TITLE_SEARCH_RADIUS = 16  # 月份名称和累计天数变化时，允许�
 MONTH_TAB_SHIFT = 40  # 带「分享邀请」的福利页把月卡标签排在第三行。
 EXPEDITION_TAB_BOXES = ((605, 48, 36, 19), (605, 89, 36, 20))  # 碎片、材料标签文字
 REDUCE_LABEL_BOX = (574, 341, 76, 18)
+TOP_TIER_OFFSET = -179  # 舰团贡献 5000 档相对 1200 档的纵向偏移。
 
 
 # 坐标都相对 680×382 的识别画布。编号对应工作区的标记图片。
@@ -96,6 +97,9 @@ REGIONS = {
     "contribution": (30, 28, 57, 161, 20, 17),
     "contribution_reward": (29, 303, 73, 76, 20, 16),
     "contribution_underlay": (29, 43, 60, 73, 11, 8),
+    "tier_top_reached": ("28a", 112, 103, 15, 13, 22),
+    "tier_top_ready": ("28a", 18, 88, 46, 30, 26),
+    "tier_top_done": (31, 26, 109, 29, 27, 28),
     "tier_reached": (30, 110, 274, 16, 20, 24),
     "tier_done": (30, 26, 287, 29, 28, 30),
     "home": (35, 412, 342, 33, 25, 16),
@@ -461,6 +465,23 @@ class Vision:
 
     def has(self, image, state, dx=0, dy=0):
         return self.patterns[state].matches(image, dx, dy)
+
+    def tier_reached(self, image, dy):
+        # 顶档圆点上方没有进度线，不能直接上移中间档的模板。
+        if dy == TOP_TIER_OFFSET:
+            return self.has(image, "tier_top_reached")
+        return self.has(image, "tier_reached", dy=dy)
+
+    def tier_done(self, image, dy):
+        # 顶档绿勾下方是水晶，其余档位沿用 1200 档模板。
+        if dy == TOP_TIER_OFFSET:
+            return self.has(image, "tier_top_done")
+        return self.has(image, "tier_done", dy=dy)
+
+    def tier_available(self, image, dy):
+        return (self.page(image, "contribution") and self.tier_reached(image, dy)
+                and not self.tier_done(image, dy)
+                and (dy != TOP_TIER_OFFSET or self.has(image, "tier_top_ready")))
 
     def reduce_available(self, image):
         """匹配按钮文字轮廓，并确认上沿有启用时的青色底色。"""

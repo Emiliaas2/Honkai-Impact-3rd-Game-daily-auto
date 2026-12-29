@@ -155,6 +155,31 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT])
         self.assertEqual(self.daily.results["arena_sweep"], "待核对")
 
+    def test_lingering_result_reconfirms_only_the_dialog(self):
+        after = Arena(0, (30, 0, 0), False)
+        clicks = self.simulate([FIRST, "result", "result", after, "bridge"])
+        self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, CONFIRM_RESULT, MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+
+    def test_result_and_unlock_in_either_order_allow_one_reconfirmation(self):
+        for screens, expected in (
+            (["unlock", "result", "result"], [DISMISS_UNLOCK, CONFIRM_RESULT, CONFIRM_RESULT]),
+            (["result", "result", "unlock"], [CONFIRM_RESULT, CONFIRM_RESULT, DISMISS_UNLOCK]),
+            (["result", "unlock", "result"], [CONFIRM_RESULT, DISMISS_UNLOCK, CONFIRM_RESULT]),
+        ):
+            with self.subTest(screens=screens):
+                clicks = self.simulate([*screens, LAST])
+                self.daily.arena_feedback()
+                self.assertEqual(clicks, expected)
+
+    def test_result_stuck_after_reconfirmation_stops_without_spending_again(self):
+        clicks = self.simulate([FIRST, "result", "result", "result"])
+        with self.assertRaisesRegex(RuntimeError, "记忆战场减负结果"):
+            self.daily.execute_step("arena_sweep", self.daily.arena_screen)
+        self.assertEqual(clicks, [SWEEP, CONFIRM_RESULT, CONFIRM_RESULT])
+        self.assertEqual(self.daily.results["arena_sweep"], "待核对")
+
     def test_disabled_sweep_completes_without_spending(self):
         clicks = self.simulate([replace(FIRST, enabled=False), "bridge"])
         self.daily.execute_step("arena_sweep", self.daily.arena_screen)
