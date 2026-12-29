@@ -393,3 +393,44 @@ class DailyTests(unittest.TestCase):
             daily.execute_step("commissions", daily.commissions)
         daily.tap.assert_not_called()
         self.assertEqual(daily.trace.record.call_args.kwargs["结果"], "已跳过")
+
+    def test_expedition_limit_only_rechecks_list(self):
+        for count in (0, 11, 12, 13, "未知页"):
+            with self.subTest(count=count):
+                daily = self.daily("expedition_rewards")
+                daily.log = Mock()
+                daily.dismiss_reward = Mock()
+                claim, empty = self.vision.read(36), self.vision.read(38)
+                frames = iter([claim] * (12 if isinstance(count, str) else count)
+                              + [self.vision.read(13) if isinstance(count, str) else empty])
+
+                def wait(label, check):
+                    frame = next(frames)
+                    if not check(frame):
+                        raise RuntimeError("等待远征列表超时")
+                    return 0, frame
+
+                daily.wait = Mock(side_effect=wait)
+                if count in (13, "未知页"):
+                    with self.assertRaisesRegex(RuntimeError, "超时" if count == "未知页" else "上限"):
+                        daily.execute_step("expedition_rewards", daily.expedition_rewards)
+                    self.assertEqual(daily.results["expedition_rewards"], "中止")
+                else:
+                    daily.execute_step("expedition_rewards", daily.expedition_rewards)
+                    self.assertEqual(daily.results["expedition_rewards"], "已完成")
+                claimed = 12 if count in (13, "未知页") else count
+                self.assertEqual(daily.wait.call_count, claimed + 1)
+                self.assertEqual(daily.tap.call_count, claimed)
+                self.assertEqual(daily.dismiss_reward.call_count, claimed)
+
+    @patch("bh3.automation.interaction.pressed", return_value=False)
+    def test_unexpected_login_is_redacted_on_timeout(self, pressed):
+        daily = self.daily("shop_reward")
+        frame = b"ABC" + self.vision.read(1)[3:]
+        self.assertTrue(self.vision.page(frame, "login"))
+        daily.window = Mock()
+        daily.window.capture.return_value = frame
+        with self.assertRaisesRegex(RuntimeError, "超时"):
+            daily.wait("商城", daily.guard("shop_free"), timeout=0.1, sample_at=(0,))
+        self.assertEqual(daily.last[:3], bytes(3))
+        self.assertEqual(daily.trace.record.call_args.args[2][:3], bytes(3))

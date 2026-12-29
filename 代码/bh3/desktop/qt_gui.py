@@ -9,13 +9,13 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 from bh3.automation.steps import STEP_BY_KEY, STEPS
 from bh3.paths import APP_ICON, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.storage.game_settings import load_game_path, read_settings, save_setting
-from bh3.storage.run_history import RunProgress, latest_progress, resume_record
+from bh3.storage.run_history import RunProgress, latest_progress
 from bh3.storage.task_presets import BUILT_IN_PRESETS, TaskSelection, load_presets, save_presets
 from bh3.windows.win_access import reopen_gui_as_admin
 
 from .game_overlay import GameLogOverlay
 from .game_path_dialog import GamePathDialog
-from .qt_layout import DailyLayout
+from .qt_layout import DailyLayout, refresh_style
 from .qt_run import RunController
 from .qt_theme import apply_theme
 
@@ -40,9 +40,11 @@ class DailyWindow(RunController, DailyLayout):
         self.closing = False
         self.total_steps = 0
         self.checks = {}
+        settings_error = None
         try:
             settings = read_settings(self.settings_file)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            settings_error = error
             settings = {}
         self.theme = "light" if settings.get("theme") == "light" else "dark"
         save_history = settings.get("save_history")
@@ -53,6 +55,8 @@ class DailyWindow(RunController, DailyLayout):
         self.overlay_blocked = False
         self.overlay = GameLogOverlay(apply_theme(QApplication.instance(), self.theme))
         self.build(show_game_log=settings.get("show_game_log") is not False, save_history=save_history)
+        if settings_error:
+            self.append_log(f"读取设置失败，已使用默认设置，请核对保存日志开关。{settings_error}")
         try:
             self.saved_presets = load_presets(self.presets_file)
         except (OSError, ValueError) as error:
@@ -124,46 +128,132 @@ class DailyWindow(RunController, DailyLayout):
         self.refresh_presets()
         self.append_log(f"已保存任务预设 · {name}")
 
+    @staticmethod
+    def cost_summary(keys):
+        count = sum(STEP_BY_KEY[key].spends for key in keys)
+        return f"{count} 项涉及消耗" if count else "无消耗项"
+
+    def refresh_plan(self):
+        keys = self.selected()
+        if self.worker is not None and self.mode == "replay":
+            self.plan_summary.setText("回放历史记录")
+        else:
+            self.plan_summary.setText(f"已选 {len(keys)} 项 · {self.cost_summary(keys)}")
+        warning = False
+        if self.worker is not None:
+            if self.worker.stopping:
+                note = "正在停止，请等待本轮结束"
+            elif self.mode == "debug" and self.waiting:
+                note = "F7 指向 · F8 确认" + (" · F9 跳过" if self.resource_prompt else "") + " · Esc 中止"
+                warning = self.resource_prompt
+            elif self.mode == "replay":
+                note = "仅读取截图，不发送点击"
+            elif self.mode == "preview":
+                note = "预演只识别画面，不发送点击"
+            else:
+                note = "单步调试 · Esc 中止" if self.mode == "debug" else "自动运行中 · Esc 中止"
+        elif not keys:
+            note = "请勾选任务或载入预设"
+        elif any(STEP_BY_KEY[key].spends for key in keys):
+            warning = True
+            note = "自动运行会确认消耗"
+            if "commissions" in keys:
+                note += f" · 委托上限 {self.commissions.value()} 次"
+        else:
+            note = "预演只识别画面 · 单步调试逐次确认"
+        self.plan_note.setText(note)
+        if self.plan_note.property("warning") != warning:
+            self.plan_note.setProperty("warning", warning)
+            refresh_style(self.plan_note)
+
     def refresh_run_result(self):
         result = self.run_result
-        self.history_text.setVisible(result.selection is not None)
-        pending = result.with_result("待核对") if result.terminal else ()
+        busy = self.worker is not None
+        actual = self.mode in ("run", "debug")
+        visible = not busy or actual
+        self.history_text.setVisible(visible and result.selection is not None)
+        pending = result.with_result("待核对")
+        if busy and not result.terminal:
+            # 确认前先落盘的临时状态并不是失败。
+            pending = tuple(key for key in pending if key in result.reasons)
         failed = result.with_result("失败")
         remaining = result.remaining
+        origin = "本轮" if actual else "上轮"
         failures = f" · 失败 {len(failed)} 项" if failed else ""
-        self.history_text.setText(f"已处理 {result.processed} 项{failures} · 待核对 {len(pending)} 项 · 可续跑 {len(remaining)} 项")
+        summary = f"{origin}已处理 {result.processed} 项{failures} · 待核对 {len(pending)} 项"
+        if not busy:
+            summary += f" · 可续跑 {len(remaining)} 项"
+        if skipped := result.with_result("已跳过"):
+            summary += f" · 已跳过 {len(skipped)} 项"
+        self.history_text.setText(summary)
         groups = (("已完成", result.with_result("已完成")), ("已跳过", result.with_result("已跳过")),
                   ("部分完成", result.with_result("部分完成")), ("失败", failed), ("待核对", pending), ("可续跑", remaining))
         self.history_text.setToolTip("\n".join(f"{title} · " + "、".join(STEP_BY_KEY[key].label for key in keys)
                                                for title, keys in groups if keys))
+        details = []
+        if result.damaged:
+            details.append("记录损坏，已禁用续跑。请在游戏中核对实际结果。")
+        elif result.awaiting_window and result.terminal == "中止":
+            details.append(f"未建立续跑来源，请检查后重新运行。{result.stop_reason}")
+        elif result.selection and not busy and not result.terminal:
+            details.append("记录不完整，请先核对游戏状态，确认其他窗口是否仍在运行。")
+        for key in (*failed, *pending, *result.with_result("部分完成")):
+            reason = result.reasons.get(key) or result.stop_reason or "未收到确认结果"
+            details.append(f"{STEP_BY_KEY[key].label} · {result.results[key]} · 请核对后再操作。{reason}")
+        if result.terminal == "完成" and result.selection and result.processed < len(result.selection.steps) and not details:
+            details.append("结果不完整，请检查未处理的项目。")
+        if result.stop_reason and not details:
+            details.append(f"中止 · {result.stop_reason} 请先检查游戏画面。")
+        text = "\n".join(details)
+        if text != self.result_detail.toPlainText():
+            self.result_detail.setPlainText(text)
+        self.result_detail.setVisible(visible and bool(text))
+        self.resume_note.setVisible(not busy and bool(remaining))
+        if remaining:
+            mode = "自动运行" if result.mode == "run" else "单步调试"
+            note = f"{mode} {len(remaining)} 项 · {self.cost_summary(remaining)}"
+            if "commissions" in remaining:
+                note += f"\n委托上限 {result.selection.commissions} 次"
+            self.resume_note.setText(note)
 
     def resume_run(self):
-        if self.worker is not None:
+        previous = self.run_result
+        if self.worker is not None or not previous.remaining:
             return
-        if self.run_result.source is not None:
-            try:
-                if self.run_result.source != resume_record(self.output.resolve()):
-                    self.run_result = latest_progress(self.output)
-                    self.refresh_run_result()
-                    self.refresh_selection()
-                    self.append_log("续跑记录已变化，请核对最新任务后再运行。")
-                    return
-            except OSError as error:
-                self.append_log(f"无法核对续跑记录。{error}")
-                return
-        if not self.run_result.remaining:
+        try:
+            latest = latest_progress(self.output)
+        except OSError as error:
+            self.append_log(f"无法核对续跑记录。{error}")
+            return
+        if previous.token != latest.token or previous.source != latest.source or (previous.source is not None and (
+                previous.selection != latest.selection or previous.mode != latest.mode
+                or previous.remaining != latest.remaining)):
+            self.run_result = latest
+            self.mode = None
             self.refresh_run_result()
             self.refresh_selection()
+            self.append_log("续跑记录已变化，请核对最新任务后再运行。")
             return
-        self.set_selection(self.run_result.remaining)
-        self.commissions.setValue(self.run_result.selection.commissions)
-        self.start(self.run_result.mode, resume=True)
+        self.set_selection(previous.remaining)
+        self.commissions.setValue(previous.selection.commissions)
+        self.start(previous.mode, resume=True)
 
     def refresh_selection(self):
         keys = self.selected()
         busy = self.worker is not None
         self.count.setText(f"已选 {len(keys)} 项")
-        for check in self.checks.values():
+        if self.mode is None:
+            if self.run_result.damaged or self.run_result.with_result("失败", "待核对"):
+                self.stage.setText("请先核对上轮结果")
+            elif self.run_result.remaining:
+                self.stage.setText("上轮已中止，可续跑剩余任务")
+            else:
+                self.stage.setText("选择运行方式" if keys else "请先选择任务")
+        self.refresh_plan()
+        positions = {key: f"{index:02d}" for index, key in enumerate(keys, 1)}
+        for key, check in self.checks.items():
+            self.order[key].setText(positions.get(key, ""))
+            check.setAccessibleDescription(f"计划第 {positions[key]} 项" if key in positions else "未选择")
             check.setEnabled(not busy)
         self.commission_row.setVisible("commissions" in keys)
         self.commissions.setEnabled(not busy and "commissions" in keys)
@@ -176,6 +266,7 @@ class DailyWindow(RunController, DailyLayout):
             control.setEnabled(not busy and bool(keys))
         self.stop_button.setEnabled(busy and not self.worker.stopping)
         self.save_history_check.setEnabled(not busy)
+        self.history_menu.setEnabled(not busy)
         self.records.setEnabled(not busy)
         self.cleanup_button.setEnabled(not busy)
         self.replay_button.setEnabled(not busy)

@@ -29,7 +29,7 @@ from bh3.automation.vision import (
 from bh3.paths import DEFAULT_FRAMES, DEFAULT_GAME_SETTINGS, DEFAULT_OUTPUT, ENTRY_SCRIPT, FROZEN
 from bh3.runtime.worker import restore_worker_output
 from bh3.storage.debug_trace import DebugTrace, LiveTrace
-from bh3.storage.run_history import select_run
+from bh3.storage.run_history import latest_progress, marker_token, select_run
 from bh3.storage.weekly_reward import FLEET_STATE, SHOP_STATE, claimed, reward_week
 from bh3.windows.game_lock import GameBusy, exclusive_game
 from bh3.windows.win32 import GameWindow, Images, enable_dpi_awareness, pressed, write_preview
@@ -171,6 +171,7 @@ def arguments():
     parser.add_argument("--record-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--live-events", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--launch-game", action="store_true", help="运行前启动 BH3.exe 或连接已打开的游戏")
+    parser.add_argument("--resume-source", help=argparse.SUPPRESS)
     parser.add_argument("--resume", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--game-settings", type=Path, default=DEFAULT_GAME_SETTINGS, help=argparse.SUPPRESS)
     parser.add_argument("--continue-login", action="store_true", help=argparse.SUPPRESS)
@@ -304,9 +305,24 @@ def interact(args, vision):
                 instance.stage = "检查 Windows 输入权限"
                 window.require_input_access()
                 check_start()
-                select_run(args.output, trace.directory if isinstance(trace, DebugTrace) else None)
+                directory = trace.directory if isinstance(trace, DebugTrace) else None
+                # GUI 核对后可能还有别的窗口先完成了任务。旧记录没有来源文件，
+                # 此时回查须排除本进程刚写入的计划。
+                source = getattr(args, "resume_source", None)
+                if source is not None:
+                    previous = latest_progress(args.output, exclude=directory)
+                    if not source or previous.token != source:
+                        raise GameBusy("续跑记录已变化，未执行任务。请核对最新记录。")
+                    if previous.source and (previous.mode != ("debug" if args.debug else "run")
+                                            or set(previous.remaining) != selected_steps(args)
+                                            or ("commissions" in args.steps
+                                                and previous.selection.commissions != args.commissions)):
+                        raise GameBusy("续跑任务已变化，未执行任务。请核对最新记录。")
+                live = args.no_history and args.live_events
+                select_run(args.output, directory, live=live)
                 if trace:
-                    trace.record("游戏窗口", "已连接崩坏3", 窗口句柄=window.handle, 进程号=window.pid)
+                    identity = {"续跑标识": marker_token(args.output)} if live else {}
+                    trace.record("游戏窗口", "已连接崩坏3", 窗口句柄=window.handle, 进程号=window.pid, **identity)
                 instance.run()
                 if trace:
                     trace.record("完成", instance.stage)
@@ -334,14 +350,14 @@ def interact(args, vision):
             stage = instance.stage if instance is not None else "绑定游戏窗口"
             if isinstance(error, GameBusy):
                 trace.record("运行冲突", stage)
-            trace.record("中止", stage, instance.last if instance else None,
+            trace.record("中止", stage, instance.record_frame(instance.last) if instance else None,
                          原因=str(error) or "键盘中断")
             location = "" if args.no_history else f"，{kind}记录：{trace.directory}"
             print(f"停在步骤「{stage}」{location}", file=sys.stderr)
         elif not args.no_history and instance is not None and instance.last is not None:
             args.output.mkdir(parents=True, exist_ok=True)
             path = args.output / (time.strftime("%Y%m%d-%H%M%S") + " 中止.png")
-            write_preview(path, instance.last)
+            write_preview(path, instance.record_frame(instance.last))
             print(f"停在步骤「{instance.stage}」，保存最后截图：{path}", file=sys.stderr)
         raise
 

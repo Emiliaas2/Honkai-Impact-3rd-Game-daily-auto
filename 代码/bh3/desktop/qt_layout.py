@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -24,8 +25,8 @@ from bh3.automation.steps import STEP_BY_KEY
 
 GROUPS = (
     ("登录福利", ("sign", "month")),
-    ("舰团", ("fleet_pool", "fleet_contribution", "commissions")),
-    ("家园", ("home_gold", "expedition_rewards", "work_rewards", "expedition_dispatch", "work_dispatch")),
+    ("舰团", ("commissions", "fleet_pool", "fleet_contribution")),
+    ("家园", ("home_gold", "expedition_rewards", "expedition_dispatch", "work_rewards", "work_dispatch")),
     ("出击", ("arena_sweep", "material_sweep")),
     ("日常", ("early_tasks", "shop_reward", "daily_rewards")),
 )
@@ -41,6 +42,7 @@ def label(text, name=""):
 
 def button(text, role="secondary"):
     entry = QPushButton(text)
+    entry.setAutoDefault(False)
     entry.setProperty("role", role)
     entry.setCursor(Qt.CursorShape.PointingHandCursor)
     return entry
@@ -133,7 +135,7 @@ class DailyLayout(QMainWindow):
         root.setObjectName("app")
         self.setCentralWidget(root)
         page = QVBoxLayout(root)
-        page.setContentsMargins(25, 19, 25, 17)
+        page.setContentsMargins(20, 16, 20, 16)
         page.setSpacing(13)
 
         header = QHBoxLayout()
@@ -183,11 +185,12 @@ class DailyLayout(QMainWindow):
         root.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def task_picker(self):
-        picker, layout = panel("panel")
+        picker, layout = panel("panel", 14)
         picker.setMinimumWidth(285)
         title = QHBoxLayout()
         title.addWidget(label("任务清单", "section"))
         title.addStretch()
+        title.addWidget(label("编号为计划顺序", "muted"))
         self.count = label("", "count")
         title.addWidget(self.count)
         layout.addLayout(title)
@@ -214,6 +217,7 @@ class DailyLayout(QMainWindow):
         content = QVBoxLayout(groups)
         content.setContentsMargins(0, 0, 6, 0)
         content.setSpacing(0)
+        self.order = {}
         for index, (name, keys) in enumerate(GROUPS):
             box, group = panel("group", 0)
             box.setProperty("divider", index < len(GROUPS) - 1)
@@ -224,6 +228,11 @@ class DailyLayout(QMainWindow):
                 step = STEP_BY_KEY[key]
                 line = QHBoxLayout()
                 line.setSpacing(3)
+                number = label("", "order")
+                number.setFixedWidth(21)
+                number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.order[key] = number
+                line.addWidget(number)
                 check = QCheckBox(step.label)
                 check.setCursor(Qt.CursorShape.PointingHandCursor)
                 check.toggled.connect(self.refresh_selection)
@@ -234,18 +243,20 @@ class DailyLayout(QMainWindow):
                 if step.frequency:
                     line.addWidget(label(step.frequency, "muted"))
                 group.addLayout(line)
-            if "commissions" in keys:
-                self.commission_row = QWidget()
-                line = QHBoxLayout(self.commission_row)
-                line.setContentsMargins(0, 3, 0, 0)
-                line.addWidget(label("委托上限", "muted"))
-                self.commissions = QSpinBox()
-                self.commissions.setRange(1, 8)
-                self.commissions.setSuffix(" 次")
-                self.commissions.setAccessibleName("舰团委托次数上限")
-                line.addWidget(self.commissions)
-                line.addStretch()
-                group.addWidget(self.commission_row)
+                if key == "commissions":
+                    self.commission_row = QWidget()
+                    line = QHBoxLayout(self.commission_row)
+                    line.setContentsMargins(24, 2, 0, 3)
+                    line.addWidget(label("委托上限", "muted"))
+                    self.commissions = QSpinBox()
+                    self.commissions.setButtonSymbols(QSpinBox.ButtonSymbols.PlusMinus)
+                    self.commissions.setRange(1, 8)
+                    self.commissions.valueChanged.connect(self.refresh_plan)
+                    self.commissions.setSuffix(" 次")
+                    self.commissions.setAccessibleName("舰团委托次数上限")
+                    line.addWidget(self.commissions)
+                    line.addStretch()
+                    group.addWidget(self.commission_row)
             content.addWidget(box)
         content.addStretch()
         scroll.setWidget(groups)
@@ -260,6 +271,10 @@ class DailyLayout(QMainWindow):
         tools.addWidget(self.clear)
         tools.addStretch()
         layout.addLayout(tools)
+        self.resume_note = label("", "resumeNote")
+        self.resume_note.setWordWrap(True)
+        self.resume_note.hide()
+        layout.addWidget(self.resume_note)
         self.resume_button = button("运行剩余任务", "quiet")
         self.resume_button.clicked.connect(self.resume_run)
         layout.addWidget(self.resume_button)
@@ -270,16 +285,20 @@ class DailyLayout(QMainWindow):
         layout = QVBoxLayout(dash)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(11)
-        current, header = panel("current")
+        current, header = panel("current", 14)
+        header.setSpacing(6)
         top = QHBoxLayout()
-        top.addWidget(label("当前步骤", "progressLabel"))
+        self.context = label("当前步骤", "progressLabel")
+        top.addWidget(self.context, 1)
         top.addStretch()
         self.status = label("待命", "status")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(self.status)
         header.addLayout(top)
-        self.stage = label("尚未开始", "currentTitle")
+        self.stage = label("选择任务后开始", "currentTitle")
         self.stage.setWordWrap(True)
+        self.stage.setMaximumHeight(66)
+        self.stage.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         header.addWidget(self.stage)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
@@ -293,8 +312,16 @@ class DailyLayout(QMainWindow):
         progress_row.addWidget(self.progress_text)
         header.addLayout(progress_row)
         self.history_text = label("", "muted")
+        self.history_text.setWordWrap(True)
         self.history_text.hide()
         header.addWidget(self.history_text)
+        self.result_detail = QPlainTextEdit()
+        self.result_detail.setObjectName("resultDetail")
+        self.result_detail.setReadOnly(True)
+        self.result_detail.setAccessibleName("需要核对的结果和处理建议")
+        self.result_detail.setFixedHeight(58)
+        self.result_detail.hide()
+        header.addWidget(self.result_detail)
         layout.addWidget(current)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -311,6 +338,8 @@ class DailyLayout(QMainWindow):
         left.addWidget(self.screenshot, 1)
         self.capture_note = label("单步暂停时会标出下一次点击的位置。", "muted")
         self.capture_note.setWordWrap(True)
+        self.capture_note.setMaximumHeight(42)
+        self.capture_note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         left.addWidget(self.capture_note)
         split.addWidget(preview)
 
@@ -329,6 +358,7 @@ class DailyLayout(QMainWindow):
         self.logs = QPlainTextEdit()
         self.logs.setObjectName("log")
         self.logs.setReadOnly(True)
+        self.logs.setAccessibleName("运行日志")
         self.logs.setPlaceholderText("本轮操作和识别结果将显示在这里。")
         self.logs.document().setMaximumBlockCount(600)
         self.logs.setMinimumWidth(156)
@@ -344,6 +374,13 @@ class DailyLayout(QMainWindow):
         bar, layout = panel("bar", 12)
         row = QHBoxLayout()
         row.setSpacing(8)
+        summary = QVBoxLayout()
+        summary.setSpacing(2)
+        self.plan_summary = label("", "planSummary")
+        self.plan_note = label("", "planNote")
+        summary.addWidget(self.plan_summary)
+        summary.addWidget(self.plan_note)
+        row.addLayout(summary, 1)
         self.preview_button = button("预演")
         self.preview_button.clicked.connect(lambda: self.start("preview"))
         self.debug_button = button("单步调试", "primary")
@@ -352,22 +389,17 @@ class DailyLayout(QMainWindow):
         self.run_button.setToolTip("自动确认本轮已勾选的资源操作")
         self.run_button.clicked.connect(lambda: self.start("run"))
         self.stop_button = button("停止", "danger")
+        self.stop_button.setMinimumWidth(86)
         self.stop_button.clicked.connect(self.stop)
-        self.records = button("运行记录", "quiet")
-        self.records.clicked.connect(self.open_records)
-        self.replay_button = button("回放记录", "quiet")
-        self.replay_button.clicked.connect(self.open_replay)
-        self.cleanup_button = button("清理记录", "quiet")
-        self.cleanup_button.setToolTip("按保留天数筛选，确认后将旧记录移入回收站。")
-        self.cleanup_button.clicked.connect(self.cleanup_records)
-        for entry in (self.preview_button, self.debug_button, self.run_button, self.stop_button):
+        self.history_menu = button("记录", "quiet")
+        menu = QMenu(self.history_menu)
+        self.replay_button = menu.addAction("回放记录…", self.open_replay)
+        self.records = menu.addAction("运行记录", self.open_records)
+        menu.addSeparator()
+        self.cleanup_button = menu.addAction("清理记录…", self.cleanup_records)
+        self.history_menu.setMenu(menu)
+        self.setTabOrder(self.history_menu, self.stop_button)
+        for entry in (self.preview_button, self.debug_button, self.run_button, self.history_menu, self.stop_button):
             row.addWidget(entry)
-        row.addStretch()
-        note = label("F7 指向 · F8 确认 · F9 跳过 · Esc 中止", "muted")
-        note.setWordWrap(True)
-        row.addWidget(note)
-        row.addWidget(self.replay_button)
-        row.addWidget(self.records)
-        row.addWidget(self.cleanup_button)
         layout.addLayout(row)
         return bar

@@ -48,6 +48,8 @@ class RunController:
         if self.worker is not None or (not keys and mode != "replay"):
             return
         self.mode = mode
+        self.waiting = self.resource_prompt = False
+        self.context.setText({"run": "自动运行", "debug": "单步调试", "preview": "画面预演", "replay": "历史回放"}[mode])
         self.overlay_blocked = False
         self.overlay.reset()
         self.total_steps = 1 if mode in ("preview", "replay") else len(keys)
@@ -72,6 +74,7 @@ class RunController:
                 self.append_log(f"运行记录已创建 · {record_dir.name}")
             self.worker = Worker(mode, keys, self.commissions.value(), output=self.output, monitor=True,
                                  game_settings=self.settings_file, resume=resume, replay=replay,
+                                 resume_source=self.run_result.token if resume else None,
                                  no_history=record_dir is None, record_dir=record_dir)
         except OSError as error:
             self.set_status("启动失败", "error")
@@ -80,10 +83,12 @@ class RunController:
             self.close_run_log()
             return
         self.timer.start()
+        self.resume_note.hide()
+        self.result_detail.hide()
+        self.history_text.hide()
         if mode == "preview":
             self.append_log("看到倒计时后，请切到崩坏3窗口。")
         elif mode == "replay":
-            self.history_text.hide()
             self.screenshot.placeholder("正在读取回放截图…")
             self.capture_note.setText("回放仅使用历史截图。")
             self.stage.setText("正在读取运行记录")
@@ -91,6 +96,8 @@ class RunController:
         else:
             self.run_result = RunProgress()
             self.run_result.source = record_dir
+            if record_dir:
+                self.run_result.token = record_dir.name
             self.refresh_run_result()
             allow_foreground(self.worker.process.pid)
             if resume:
@@ -180,6 +187,7 @@ class RunController:
         elif text.startswith("执行 "):
             current = text.removeprefix("执行 ")
             self.stage.setText(current)
+            self.context.setText(("单步调试" if self.mode == "debug" else "自动运行") + " · " + current)
             if not self.worker.stopping:
                 self.set_status("运行中", "active")
         elif "秒内切到崩坏3窗口" in text and not self.worker.stopping:
@@ -195,47 +203,89 @@ class RunController:
             self.set_status("等待游戏", "active")
 
     def update_screenshot(self, entries):
+        actual = self.mode in ("run", "debug")
         if self.trace is not None:
             try:
                 entries.extend(self.trace.entries())
+                if actual and self.trace.damaged:
+                    self.run_result.damaged = True
             except OSError as error:
                 self.append_log(f"读取截图记录失败：{error}")
+                if actual:
+                    self.run_result.damaged = True
                 self.trace = None
         if not entries:
             return
-        self.overlay.consume(entries)
-        if self.mode in ("run", "debug"):
-            self.run_result.consume(entries)
+        valid = []
+        for entry in entries:
+            if (isinstance(entry, dict) and isinstance(entry.get("事件"), str)
+                    and all(isinstance(entry.get(key, ""), str) for key in ("步骤", "原因", "截图", "目标图", "截图数据"))):
+                valid.append(entry)
+            else:
+                if actual:
+                    self.run_result.damaged = True
+                self.append_log("忽略格式无效的运行事件，请核对记录。")
+        self.overlay.consume(valid)
+        if actual:
+            self.run_result.consume(valid)
             self.refresh_run_result()
             self.progress.setValue(self.run_result.processed)
             self.progress_text.setText(f"{self.progress.value()} / {self.total_steps} 已处理")
-        latest = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据")), None)
+            if not self.worker.stopping:
+                self.update_stage(valid)
+        latest = next((entry for entry in reversed(valid) if entry.get("截图") or entry.get("截图数据")), None)
         if latest:
-            if payload := latest.get("截图数据"):
-                target = latest.get("点击坐标")
-                loaded = self.screenshot.load_data(b64decode(payload))
+            self.display_capture(latest)
+
+    def display_capture(self, latest):
+        if payload := latest.get("截图数据"):
+            target = latest.get("点击坐标")
+            try:
+                loaded = self.screenshot.load_data(b64decode(payload, validate=True))
+            except ValueError:
+                loaded = False
+        else:
+            target = latest.get("目标图")
+            name = target or latest["截图"]
+            loaded = (self.trace is not None and Path(name).name == name
+                      and self.screenshot.load(self.trace.directory / name))
+        if loaded:
+            event, stage = latest["事件"], latest.get("步骤", "")
+            if event == "预演":
+                self.screenshot_kind.setText("预演截图")
             else:
-                target = latest.get("目标图")
-                path = self.trace.directory / (target or latest["截图"])
-                loaded = self.screenshot.load(path)
-            if loaded:
-                event, stage = latest["事件"], latest["步骤"]
-                if event == "预演":
-                    self.screenshot_kind.setText("预演截图")
-                else:
-                    self.screenshot_kind.setText("点击目标" if target else "游戏截图")
-                self.capture_note.setText(f"{event} · {stage}")
-        status = next((entry for entry in reversed(entries) if entry.get("截图") or entry.get("截图数据") or
-                       entry.get("事件") in {"运行暂停", "恢复运行"}), None)
-        if status and self.mode != "preview" and not self.worker.stopping:
-            event, stage = status["事件"], status["步骤"]
+                self.screenshot_kind.setText("点击目标" if target else "游戏截图")
+            self.capture_note.setText(f"{event} · {stage}")
+        else:
+            self.capture_note.setText("最新截图不可用，请以游戏画面为准。")
+
+    def update_stage(self, entries):
+        # 依次处理同批事件，指向目标及失焦恢复后仍需记住原确认类型。
+        for entry in entries:
+            event, stage = entry["事件"], entry.get("步骤", "")
             if event == "运行暂停":
+                self.waiting = False
                 self.stage.setText(f"{stage} · 请切回崩坏3窗口")
                 self.set_status("已暂停", "active")
+                continue
+            if event in ("等待单步", "等待资源确认"):
+                self.waiting = True
+                self.resource_prompt = event == "等待资源确认"
+            elif event in ("指向目标", "指向失败"):
+                self.waiting = True
+            elif event == "恢复运行":
+                self.waiting = bool(entry.get("等待确认"))
+                if not self.waiting:
+                    self.resource_prompt = False
+            elif event in ("等待界面", "准备确认资源", "准备免费领取", "取消资源操作", "已点击", "执行项目", "任务结果",
+                           "界面匹配", "结果取样"):
+                self.waiting = self.resource_prompt = False
             else:
+                continue
+            if stage:
                 self.stage.setText(stage)
-                confirming = event in {"等待单步", "等待资源确认", "指向目标", "指向失败"} or status.get("等待确认")
-                self.set_status("等待确认" if confirming else "运行中", "active")
+            self.set_status("等待确认" if self.waiting else "运行中", "active")
+        self.refresh_plan()
 
     def sync_overlay(self):
         # 同一次定时器回调中，poll 可能已完成停止并关闭窗口。
@@ -283,9 +333,11 @@ class RunController:
                 self.screenshot_kind.setText("回放截图")
                 self.capture_note.setText("显示最近匹配的原始截图。")
                 break
-        self.update_screenshot(entries)
-        if exit_code is not None:
-            self.finish(exit_code)
+        try:
+            self.update_screenshot(entries)
+        finally:
+            if exit_code is not None:
+                self.finish(exit_code)
 
     def finish(self, exit_code):
         self.overlay.finish()
@@ -295,6 +347,11 @@ class RunController:
         except OSError as error:
             self.append_log(f"清理停止信号临时目录失败。{error}")
         self.worker = None
+        if self.screenshot.original.isNull():
+            self.screenshot.placeholder("未找到可回放的截图" if self.mode == "replay" else "本轮未取得截图")
+            self.capture_note.setText("请查看运行日志了解详情。")
+        if self.mode in ("run", "debug") and not self.run_result.token:
+            self.run_result.awaiting_window = True
         if self.mode == "replay":
             outcome = {0: "回放完成", 2: "回放流程有变化", 3: "回放样本不足"}.get(exit_code, "回放中止")
             if stopped:
@@ -303,7 +360,6 @@ class RunController:
             self.stage.setText(outcome)
             self.progress.setValue(int(exit_code == 0))
             self.progress_text.setText(outcome)
-            self.refresh_run_result()
         elif stopped:
             self.set_status("已停止")
             self.stage.setText("用户停止运行")
@@ -321,13 +377,20 @@ class RunController:
             self.overlay.tone = "success_text" if tone == "done" else "warning_text"
             self.overlay.update()
         else:
-            if self.mode in ("run", "debug") and (failed := self.run_result.with_result("失败")):
+            if self.mode in ("run", "debug") and self.run_result.damaged:
+                self.set_status("记录损坏", "error")
+                self.stage.setText("请核对游戏中的实际结果")
+            elif self.mode in ("run", "debug") and (failed := self.run_result.with_result("失败")):
                 self.set_status(*self.run_result.finish_status(self.total_steps))
                 self.stage.setText("、".join(STEP_BY_KEY[key].label for key in failed) + "失败")
+            elif self.mode in ("run", "debug") and (pending := self.run_result.with_result("待核对")):
+                self.set_status("有待核对", "error")
+                self.stage.setText(f"{STEP_BY_KEY[pending[0]].label}需核对")
             else:
                 self.set_status("运行中止", "error")
-            if self.screenshot.original.isNull():
-                self.capture_note.setText("请查看右侧日志中的中止原因。")
+                if self.admin_button.isHidden():
+                    self.stage.setText("本轮已中止，请检查运行日志")
+        self.refresh_run_result()
         if self.mode in ("run", "debug") and self.run_result.terminal and self.history_text.toolTip():
             self.append_log(self.history_text.toolTip())
         if self.run_log is not None:

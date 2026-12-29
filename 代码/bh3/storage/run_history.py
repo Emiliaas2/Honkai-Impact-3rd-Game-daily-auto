@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from bh3.automation.steps import STEP_BY_KEY
+
 from .task_presets import TaskSelection
 
 
@@ -15,6 +17,7 @@ class TraceReader:
     def __init__(self, directory):
         self.directory = directory
         self.offset = 0
+        self.damaged = False
 
     def entries(self):
         return list(self.iter_entries())
@@ -35,13 +38,16 @@ class TraceReader:
                 try:
                     entry = json.loads(line)
                 except (ValueError, RecursionError):
+                    self.damaged = True
                     if strict:
                         raise
                     continue
                 if isinstance(entry, dict):
                     yield entry
-                elif strict:
-                    raise ValueError("步骤日志包含无效记录。")
+                else:
+                    self.damaged = True
+                    if strict:
+                        raise ValueError("步骤日志包含无效记录。")
 
 
 class RunProgress:
@@ -49,40 +55,98 @@ class RunProgress:
         self.selection = None
         self.mode = None
         self.results = {}
+        self.reasons = {}
+        self.stop_reason = ""
+        self.damaged = False
+        self.sequence = 0
+        self.preparing = None
+        self.clicked = False
         self.terminal = None
         self.source = None
+        self.token = ""
+        self.awaiting_window = False
         self.returned_to_bridge = False
 
     def consume(self, entries):
         for entry in entries:
             event = entry.get("事件")
+            if not isinstance(event, str) or not event:
+                self.damaged = True
+                continue
+            if "序号" in entry or (self.sequence and self.selection):
+                self.sequence += 1
+                if type(entry.get("序号")) is not int or entry["序号"] != self.sequence:
+                    self.damaged = True
+            if self.terminal:
+                self.damaged = True
+            reason = entry.get("原因")
+            if not isinstance(reason, str):
+                reason = ""
+            if event == "开始":
+                self.awaiting_window = True
+            if event == "游戏窗口":
+                self.awaiting_window = False
+                if self.source is None and isinstance(entry.get("续跑标识"), str):
+                    self.token = entry["续跑标识"]
             if event == "运行冲突":
                 self.selection = None
                 continue
-            if event == "本轮计划" and not self.selection:
+            if event == "本轮计划":
                 mode = entry.get("模式")
                 plan = TaskSelection.from_data({"steps": entry.get("任务"), "commissions": entry.get("委托上限")})
-                if plan and mode in ("run", "debug"):
+                if plan and mode in ("run", "debug") and not self.selection:
                     self.selection, self.mode = plan, mode
+                else:
+                    self.damaged = True
                 continue
             if not self.selection:
                 continue
             if event in ("中止", "完成"):
                 self.terminal = event
+                self.stop_reason = reason
                 self.returned_to_bridge = event == "完成" and entry.get("步骤") == "返回舰桥"
                 continue
-            key = entry.get("任务键")
-            if key not in self.selection.steps:
-                continue
-            if event == "准备确认资源":
-                self.results[key] = "待核对"
-            elif event == "任务结果" and entry.get("结果") in ("已完成", "部分完成", "已跳过", "待核对", "失败", "中止"):
-                result = entry["结果"]
-                # 旧版月卡在领取后特意暂停取样，新版可从已知奖励弹窗续跑。
-                if (key == "month" and result == "待核对"
-                        and entry.get("原因") == "已点击月卡领取，保留领取结果画面，等待核对。"):
-                    result = "中止"
-                self.results[key] = result
+            self._consume_task(entry, event, reason)
+
+    def _consume_task(self, entry, event, reason):
+        if event == "已点击" and self.preparing:
+            self.clicked = True
+        key = entry.get("任务键")
+        if key is not None and event not in ("执行项目", "准备确认资源", "准备免费领取", "任务结果"):
+            self.damaged = True
+        if key not in self.selection.steps:
+            if event in ("任务结果", "准备确认资源", "准备免费领取"):
+                self.damaged = True
+            return
+        if event in ("准备确认资源", "准备免费领取", "任务结果") and key in self.reasons:
+            # 已有明确结果，不能让后续矛盾记录将任务改回可续跑。
+            self.damaged = True
+            return
+        if event in ("准备确认资源", "准备免费领取"):
+            if self.preparing and self.preparing != key:
+                self.damaged = True
+            self.preparing = key
+            if (event == "准备确认资源" and not STEP_BY_KEY[key].spends
+                    or event == "准备免费领取" and key != "shop_reward"):
+                self.damaged = True
+            self.results[key] = "待核对"
+        elif event == "任务结果" and entry.get("结果") in ("已完成", "部分完成", "已跳过", "待核对", "失败", "中止"):
+            result = entry["结果"]
+            if self.preparing == key:
+                # 仅在按下前的定位/窗口异常才可能安全退回“中止”。
+                if self.clicked and result == "中止":
+                    self.damaged = True
+                    return
+                self.preparing = None
+                self.clicked = False
+            # 旧版月卡在领取后特意暂停取样，新版可从已知奖励弹窗续跑。
+            if (key == "month" and result == "待核对"
+                    and entry.get("原因") == "已点击月卡领取，保留领取结果画面，等待核对。"):
+                result = "中止"
+            self.results[key] = result
+            self.reasons[key] = reason
+        elif event == "任务结果":
+            self.damaged = True
 
     def with_result(self, *states):
         if not self.selection:
@@ -94,6 +158,8 @@ class RunProgress:
         return len(self.with_result("已完成", "部分完成", "已跳过"))
 
     def finish_status(self, total):
+        if self.damaged:
+            return "记录损坏", "error"
         if self.with_result("失败"):
             return "任务失败", "error"
         if self.with_result("待核对"):
@@ -108,7 +174,9 @@ class RunProgress:
 
     @property
     def remaining(self):
-        return self.with_result(None, "中止") if self.terminal == "中止" else ()
+        if self.terminal != "中止" or self.damaged or self.awaiting_window:
+            return ()
+        return self.with_result(None, "中止")
 
 
 def record_time(directory):
@@ -121,17 +189,27 @@ def record_time(directory):
         return None
 
 
-def latest_record(output):
+def latest_record(output, *, exclude=None):
     candidates = (directory for directory in output.glob("*")
-                  if directory.name.startswith(("运行-", "调试-")) and record_time(directory) is not None
+                  if directory != exclude and directory.name.startswith(("运行-", "调试-")) and record_time(directory) is not None
                   and (directory / "步骤.jsonl").is_file())
     return max(candidates, key=lambda directory: directory.name.split("-", 1)[-1], default=None)
 
 
-def select_run(output, directory):
-    """取得游戏操作权后再切换来源。无日志运行只使旧记录失效。"""
-    if directory is None and latest_record(output) is None:
+def marker_token(output):
+    """无日志时以空来源文件的身份区分各轮，文件中不写任务或个人信息。"""
+    try:
+        info = (output / SOURCE).stat()
+    except FileNotFoundError:
+        return ""
+    return f"live-{info.st_ino}-{info.st_mtime_ns}" if info.st_size == 0 else ""
+
+
+def select_run(output, directory, *, live=False):
+    """取得游戏操作权后再切换来源。无日志的 GUI 只替换一个空标记。"""
+    if directory is None and not live and not (output / SOURCE).exists() and latest_record(output) is None:
         return
+    output.mkdir(parents=True, exist_ok=True)
     source = directory.name if directory is not None else ""
     pending = None
     try:
@@ -144,11 +222,11 @@ def select_run(output, directory):
             pending.unlink(missing_ok=True)
 
 
-def resume_record(output, *, fallback=True):
+def resume_record(output, *, fallback=True, exclude=None):
     try:
         name = (output / SOURCE).read_bytes().decode("utf-8")
     except FileNotFoundError:
-        return latest_record(output) if fallback else None
+        return latest_record(output, exclude=exclude) if fallback else None
     except UnicodeError:
         return None
     if not name.startswith(("运行-", "调试-")) or Path(name).name != name:
@@ -157,10 +235,15 @@ def resume_record(output, *, fallback=True):
     return directory if (directory / "步骤.jsonl").is_file() else None
 
 
-def latest_progress(output):
+def latest_progress(output, *, exclude=None):
     progress = RunProgress()
-    latest = resume_record(output.resolve())
+    latest = resume_record(output.resolve(), exclude=exclude)
     if latest is not None:
         progress.source = latest
-        progress.consume(TraceReader(latest).iter_entries())
+        progress.token = latest.name
+        reader = TraceReader(latest)
+        progress.consume(reader.iter_entries())
+        progress.damaged |= reader.damaged
+    else:
+        progress.token = marker_token(output)
     return progress

@@ -214,3 +214,56 @@ class SafetyTests(unittest.TestCase):
                     main.interact(self.args, None)
         daily.return_value.run.assert_not_called()
         self.game.require_input_access.assert_not_called()
+
+    def test_resume_revalidates_source_inside_game_lock(self):
+        from bh3.runtime.worker import worker_arguments
+
+        old = self.saved_run()
+        new = self.saved_run()
+        select_run(self.root, old)
+        argv = worker_arguments("debug", ["commissions"], 2, self.root / "stop", output=self.root,
+                                game_settings=self.root / "settings", resume=True, no_history=True,
+                                resume_source=old.name)
+        with patch.object(sys, "argv", ["main.py", *argv[argv.index("--debug"):]]):
+            args = main.arguments()
+        self.game.require_input_access.side_effect = lambda: select_run(self.root, new)
+        with patch("main.Daily") as daily, patch("main.pressed", return_value=False), \
+                patch("bh3.runtime.game_launch.launch_or_attach", return_value=self.game):
+            with self.assertRaisesRegex(GameBusy, "续跑"):
+                main.interact(args, None)
+            daily.return_value.run.assert_not_called()
+            self.assertEqual(latest_progress(self.root).source, new)
+            self.game.require_input_access.side_effect = None
+            select_run(self.root, old)
+            main.interact(args, None)
+            daily.return_value.run.assert_called_once()
+
+    @patch("main.pressed", return_value=False)
+    @patch("main.Daily")
+    def test_unsaved_resume_is_invalid_after_another_unsaved_run(self, daily, pressed):
+        from bh3.storage.run_history import marker_token
+
+        self.args.live_events = True
+        self.args.steps, self.args.commissions, self.args.resume = ["commissions"], 2, False
+        daily.return_value.stage = "返回舰桥"
+        with patch("bh3.runtime.game_launch.launch_or_attach", return_value=self.game), \
+                patch("main.LiveTrace") as live:
+            main.interact(self.args, None)
+            previous = marker_token(self.root)
+            self.assertTrue(previous)
+            self.assertEqual(list(self.root.iterdir()), [self.root / SOURCE])
+            self.assertEqual((self.root / SOURCE).read_bytes(), b"")
+            connected = next(c for c in live.return_value.record.call_args_list if c.args[0] == "游戏窗口")
+            self.assertEqual(connected.kwargs["续跑标识"], previous)
+            main.interact(self.args, None)
+            current = marker_token(self.root)
+            self.assertNotEqual(previous, current)
+            self.args.resume, self.args.resume_source = True, previous
+            daily.return_value.run.reset_mock()
+            daily.return_value.record_frame.return_value = None
+            with self.assertRaisesRegex(GameBusy, "续跑"):
+                main.interact(self.args, None)
+            daily.return_value.run.assert_not_called()
+            self.args.resume_source = current
+            main.interact(self.args, None)
+            daily.return_value.run.assert_called_once()

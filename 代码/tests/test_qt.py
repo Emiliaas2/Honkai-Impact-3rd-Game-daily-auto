@@ -103,6 +103,9 @@ class WindowTests(unittest.TestCase):
         w.finish(1)
         self.assertEqual(w.status.text(), "任务失败")
         self.assertIn("家园远征派遣", w.stage.text())
+        self.assertEqual(w.screenshot.text(), "本轮未取得截图")
+        self.assertIn("未检测到成功按钮", w.result_detail.toPlainText())
+        self.assertIn("核对", w.result_detail.toPlainText())
         self.assertIn("失败 1 项", w.history_text.text())
         self.assertIn("失败 · 家园远征派遣", w.history_text.toolTip())
         self.assertIn("失败 · 家园远征派遣", w.logs.toPlainText())
@@ -298,3 +301,253 @@ class WindowTests(unittest.TestCase):
         self.window.cleanup_records()
         files.moveToTrash.assert_called_once_with(str(folder))
         self.assertIn("已将 1 份旧记录移入回收站", self.window.logs.toPlainText())
+
+    def test_selection_cost_order_and_keyboard_safety(self):
+        from bh3.storage.task_presets import TaskSelection
+        w = self.window
+        w.resize(940, 660)
+        w.show()
+        w.saved_presets = {"自定义": TaskSelection(("commissions", "shop_reward"), 7)}
+        w.refresh_presets()
+        self.assertEqual(w.plan_summary.text(), "已选 15 项 · 5 项涉及消耗")
+        self.assertEqual(w.order["shop_reward"].text(), "04")
+        self.assertIn("自动运行会确认消耗", w.plan_note.text())
+        self.assertNotIn("F9", w.plan_note.text())
+        for button in (w.run_button, w.resume_button):
+            self.assertFalse(button.autoDefault())
+            self.assertFalse(button.isDefault())
+        w.clear.click()
+        self.assertFalse(w.run_button.isEnabled())
+        self.assertEqual(w.order["shop_reward"].text(), "")
+        w.use_preset(w.preset_box.findText("只领奖"))
+        self.assertEqual(w.plan_summary.text(), "已选 9 项 · 无消耗项")
+        self.assertNotIn("确认消耗", w.plan_note.text())
+        self.assertEqual(w.order["shop_reward"].text(), "03")
+        w.use_preset(w.preset_box.findText("自定义"))
+        self.assertEqual(w.order["shop_reward"].text(), "01")
+        self.assertIn("委托上限 7 次", w.plan_note.text())
+        w.commissions.setValue(3)
+        self.assertIn("委托上限 3 次", w.plan_note.text())
+        w.set_selection(["arena_sweep"])
+        self.assertEqual(w.plan_summary.text(), "已选 1 项 · 1 项涉及消耗")
+        self.assertNotIn("委托", w.plan_note.text())
+        for n in range(615):
+            w.append_log(str(n))
+        self.assertEqual(w.logs.blockCount(), 600)
+        self.assertTrue(w.logs.toPlainText().startswith("15\n"))
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_incomplete_history_and_abnormal_exit(self, foreground, worker):
+        from bh3.desktop.qt_gui import DailyWindow
+        from bh3.storage.debug_trace import DebugTrace
+        trace = DebugTrace(self.root)
+        trace.record("本轮计划", "本轮任务", 模式="run", 任务=["commissions", "home_gold"], 委托上限=1)
+        trace.record("准备确认资源", "自动确认回收", 任务键="commissions")
+        w = DailyWindow(self.root, self.root / "settings.json", no_history=False)
+        self.addCleanup(w.close)
+        self.assertIn("待核对 1 项", w.history_text.text())
+        self.assertIn("记录不完整", w.result_detail.toPlainText())
+        self.assertIn("舰团委托回收", w.result_detail.toPlainText())
+        self.assertFalse(w.resume_button.isEnabled())
+        worker.return_value.stopping = False
+        w.save_history_check.setChecked(False)
+        w.start("run")
+        w.update_screenshot([dict(事件="本轮计划", 模式="run", 任务=w.selected(), 委托上限=1),
+                             dict(事件="准备确认资源", 任务键="commissions")])
+        self.assertNotIn("记录不完整", w.result_detail.toPlainText())
+        self.assertNotIn("待核对 1 项", w.history_text.text())
+        w.finish(1)
+        self.assertIn("待核对 1 项", w.history_text.text())
+        self.assertIn("记录不完整", w.result_detail.toPlainText())
+        self.assertFalse(w.resume_button.isEnabled())
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_source_content_is_checked_before_resuming(self, foreground, worker):
+        from bh3.storage.debug_trace import DebugTrace
+        from bh3.storage.run_history import latest_progress
+        trace = DebugTrace(self.root)
+        trace.record("本轮计划", "", 模式="run", 任务=["commissions", "home_gold"], 委托上限=3)
+        trace.record("中止", "")
+        w = self.window
+        w.run_result = latest_progress(self.root)
+        w.refresh_run_result()
+        w.set_selection([])
+        self.assertIn("自动", w.resume_note.text())
+        self.assertIn("1 项涉及消耗", w.resume_note.text())
+        self.assertIn("委托上限 3 次", w.resume_note.text())
+        trace.log.write_text("{bad}\n" + trace.log.read_text(encoding="utf-8"), encoding="utf-8")
+        w.resume_run()
+        worker.assert_not_called()
+        self.assertFalse(w.resume_button.isEnabled())
+        self.assertIn("损坏", w.result_detail.toPlainText())
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_pause_shortcuts_and_stop_are_contextual(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        worker.return_value.stop.side_effect = lambda: setattr(worker.return_value, "stopping", True)
+        w.start("debug")
+        for event, show in (("等待单步", False), ("等待资源确认", True), ("指向目标", True),
+                            ("运行暂停", False), ("恢复运行", True), ("准备确认资源", False)):
+            w.update_screenshot([dict(事件=event, 步骤="当前操作", 等待确认=event == "恢复运行")])
+            self.assertEqual("F9" in w.plan_note.text(), show, event)
+            if event == "运行暂停":
+                self.assertIn("切回", w.stage.text())
+        w.stop()
+        w.stop()
+        w.update_screenshot([dict(事件="等待资源确认", 步骤="旧消息")])
+        self.assertEqual(w.status.text(), "正在停止")
+        self.assertFalse(w.stop_button.isEnabled())
+        self.assertNotIn("F9", w.plan_note.text())
+        worker.return_value.stop.assert_called_once()
+        w.finish(1)
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_bad_event_does_not_lose_finished(self, foreground, worker):
+        w = self.window
+        fake = worker.return_value
+        fake.stopping = False
+        fake.messages = SimpleQueue()
+        for entry in ([], dict(事件="界面匹配", 截图数据="A"), dict(事件="等待单步", 截图="不存在")):
+            w.start("run")
+            fake.messages.put(("trace", entry))
+            fake.messages.put(("finished", 1))
+            w.poll()
+            self.assertIsNone(w.worker)
+            self.assertTrue(w.run_button.isEnabled())
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_replay_hides_old_selection_and_preserves_warning(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        w.run_result.consume([dict(事件="本轮计划", 任务=["commissions"], 模式="run", 委托上限=2),
+                              dict(事件="准备确认资源", 任务键="commissions")])
+        w.refresh_run_result()
+        worker.return_value.messages = SimpleQueue()
+        w.start("replay", replay=self.root)
+        self.assertTrue(w.history_text.isHidden())
+        self.assertTrue(w.result_detail.isHidden())
+        self.assertNotIn("已选", w.plan_summary.text())
+        w.finish(0)
+        self.assertIn("上轮", w.history_text.text())
+        self.assertFalse(w.result_detail.isHidden())
+        self.assertIn("舰团委托回收", w.result_detail.toPlainText())
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_long_reason_and_abnormal_exit_do_not_hide_stop(self, foreground, worker):
+        w = self.window
+        w.resize(940, 660)
+        w.show()
+        worker.return_value.stopping = False
+        worker.return_value.messages = SimpleQueue()
+        for theme in ("light", "dark"):
+            w.toggle_theme()
+            self.assertEqual(w.theme, theme)
+            w.start("run")
+            w.update_screenshot([dict(事件="本轮计划", 模式="run", 任务=w.selected(), 委托上限=1),
+                                 dict(事件="任务结果", 任务键="commissions", 结果="待核对", 原因="异常" * 500)])
+            self.app.processEvents()
+            self.assertTrue(w.stop_button.isVisible() and w.stop_button.isEnabled())
+            self.assertEqual((w.width(), w.height()), (940, 660))
+            self.assertGreater(w.result_detail.verticalScrollBar().maximum(), 0)
+            w.finish(1)
+            self.assertEqual(w.status.text(), "有待核对")
+            self.assertIn("舰团委托回收", w.stage.text())
+            self.assertFalse(w.resume_button.isEnabled())
+
+    def test_long_paths_overlay_and_keyboard(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from bh3.desktop.game_path_dialog import GamePathDialog
+
+        w = self.window
+        w.resize(940, 660)
+        w.show()
+        self.assertTrue(w.overlay.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.assertTrue(w.overlay.windowFlags() & Qt.WindowType.WindowTransparentForInput)
+        with patch("bh3.desktop.game_path_dialog.GamePathDialog.search"):
+            dialog = GamePathDialog(w.settings_file, w)
+            dialog.show()
+            dialog.path.setText("C:/" + "folder/" * 90 + "BH3.exe")
+            self.app.processEvents()
+            self.assertEqual(dialog.width(), 650)
+            self.assertTrue(dialog.save_button.isEnabled())
+            dialog.reject()
+        w.activateWindow()
+        w.run_button.setFocus()
+        self.app.processEvents()
+        with patch("bh3.desktop.qt_run.Worker") as worker, patch("bh3.desktop.qt_run.allow_foreground"):
+            QTest.keyClick(w.run_button, Qt.Key.Key_Return)
+            worker.assert_not_called()
+        QTest.keyClick(w.run_button, Qt.Key.Key_Tab)
+        self.assertIs(w.focusWidget(), w.history_menu)
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_stop_before_binding_has_no_resume_source(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        w.set_selection(["commissions"])
+        w.start("run")
+        w.update_screenshot([dict(事件="开始", 步骤="连接崩坏3"),
+                             dict(事件="本轮计划", 模式="run", 任务=w.selected(), 委托上限=1),
+                             dict(事件="中止", 原因="未找到游戏窗口")])
+        w.finish(1)
+        self.assertFalse(w.resume_button.isEnabled())
+        self.assertIn("可续跑 0 项", w.history_text.text())
+        self.assertIn("重新运行", w.result_detail.toPlainText())
+        w.resume_run()
+        worker.assert_called_once()
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_cancel_wait_removes_f9_before_next_capture(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        w.start("debug")
+        w.update_screenshot([dict(事件="等待资源确认", 步骤="提交当前委托")])
+        self.assertIn("F9", w.plan_note.text())
+        w.update_screenshot([dict(事件="等待界面", 步骤="取消 提交当前委托")])
+        self.assertNotIn("F9", w.plan_note.text())
+        self.assertNotEqual(w.status.text(), "等待确认")
+        w.finish(1)
+
+    @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_live_resume_uses_current_marker_and_fresh_plan(self, foreground, worker):
+        from bh3.storage.run_history import marker_token, select_run
+        w = self.window
+        worker.return_value.stopping = False
+        w.set_selection(["commissions", "home_gold"])
+        w.start("run")
+        select_run(self.root, None, live=True)
+        token = marker_token(self.root)
+        w.update_screenshot([dict(事件="开始"), dict(事件="本轮计划", 模式="run", 任务=w.selected(), 委托上限=6),
+                             dict(事件="游戏窗口", 续跑标识=token),
+                             dict(事件="准备确认资源", 任务键="commissions"),
+                             dict(事件="中止", 原因="用户停止")])
+        w.finish(1)
+        w.set_selection([])
+        self.assertTrue(w.resume_button.isEnabled())
+        self.assertIn("无消耗项", w.resume_note.text())
+        w.resume_run()
+        self.assertEqual(worker.call_args.kwargs["resume_source"], token)
+        self.assertEqual(worker.call_args.args, ("run", ["home_gold"], 6))
+        self.assertIn("无消耗项", w.plan_summary.text())
+        self.assertEqual(w.order["home_gold"].text(), "01")
+        w.finish(1)
+
+    def test_record_menu_and_group_order(self):
+        from bh3.desktop.qt_layout import GROUPS
+        w = self.window
+        actions = [a for a in w.history_menu.menu().actions() if not a.isSeparator()]
+        self.assertEqual(actions, [w.replay_button, w.records, w.cleanup_button])
+        for _, keys in GROUPS:
+            positions = [int(w.order[key].text()) for key in keys]
+            self.assertEqual(positions, sorted(positions))

@@ -27,7 +27,7 @@ def read_settings(file: Path):
         return {}
     try:
         settings = json.loads(payload)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise ValueError("游戏设置文件的格式无效。") from error
     if not isinstance(settings, dict):
         raise ValueError("游戏设置文件的格式无效。")

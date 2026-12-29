@@ -59,3 +59,58 @@ class TraceReaderTests(unittest.TestCase):
         self.assertEqual(progress.processed, 1)
         self.assertEqual(progress.remaining, ("work_rewards",))
         self.assertEqual(progress.finish_status(3), ("任务失败", "error"))
+
+    def test_damaged_event_blocks_resume(self):
+        plan = dict(事件="本轮计划", 模式="run", 委托上限=1, 任务=["commissions", "home_gold"])
+        for middle in ("{bad", "null", "{}", '{"事件":"准备确认资源","任务键":[]}',
+                       '{"事件":"准备确认资源","任务键":"home_gold"}',
+                       '{"事件":"损坏事件","任务键":"commissions"}',
+                       '{"事件":"任务结果","任务键":"commissions","结果":"已完XX"}', None):
+            with self.subTest(middle=middle):
+                lines = [json.dumps(dict(plan, 序号=1)), json.dumps(dict(事件="中止", 序号=3))]
+                if middle is not None:
+                    lines = [json.dumps(plan), middle, json.dumps(dict(事件="中止"))]
+                self.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                progress = latest_progress(self.root)
+                self.assertFalse(progress.remaining)
+                self.assertTrue(progress.damaged)
+
+    def test_corrupt_settings(self):
+        from bh3.storage.game_settings import read_settings
+
+        path = self.root / "settings.json"
+        path.write_text("[" * 50000 + "]" * 50000, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            read_settings(path)
+
+    def test_unknown_preset_survives_saving_other_selection(self):
+        from bh3.storage.game_settings import read_settings
+        from bh3.storage.task_presets import TaskSelection, load_presets, save_presets
+
+        path = self.root / "settings.json"
+        unknown = {"steps": ["future"], "commissions": 1}
+        path.write_text(json.dumps({"presets": {"新版": unknown}}), encoding="utf-8")
+        presets = load_presets(path)
+        presets["金币"] = TaskSelection(("home_gold",))
+        save_presets(path, presets)
+        self.assertEqual(read_settings(path)["presets"]["新版"], unknown)
+
+    def test_clicked_or_final_task_cannot_be_downgraded_to_interrupted(self):
+        from bh3.storage.run_history import RunProgress
+
+        for key, event in (("commissions", "准备确认资源"), ("shop_reward", "准备免费领取")):
+            plan = dict(事件="本轮计划", 模式="run", 委托上限=1, 任务=[key, "home_gold"])
+            attempt = dict(事件=event, 任务键=key)
+            abort = dict(事件="任务结果", 任务键=key, 结果="中止")
+            for previous in ([attempt, dict(事件="已点击")], [dict(事件="任务结果", 任务键=key, 结果="已完成")],
+                             [dict(事件="任务结果", 任务键=key, 结果="待核对")]):
+                with self.subTest(key=key, previous=previous):
+                    progress = RunProgress()
+                    progress.consume([plan, *previous])
+                    progress.consume([abort, dict(事件="中止")])
+                    self.assertFalse(progress.remaining)
+                    self.assertTrue(progress.damaged)
+            # 重定位失败时尚未按下，可以安全续跑。
+            progress = RunProgress()
+            progress.consume([plan, attempt, dict(事件="重新定位鼠标"), attempt, abort, dict(事件="中止")])
+            self.assertEqual(progress.remaining, (key, "home_gold"))

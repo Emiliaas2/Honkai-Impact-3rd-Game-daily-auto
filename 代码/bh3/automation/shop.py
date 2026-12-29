@@ -12,8 +12,9 @@ class ShopTasks:
     shop_claimed = False
 
     def shop_reward(self, *, in_shop=False):
+        week = shop_week() if self.shop_record is not None else None
         if self.shop_record is not None:
-            self.shop_claimed = claimed(shop_week(), self.shop_record)
+            self.shop_claimed = claimed(week, self.shop_record)
         if self.shop_claimed:
             if self.trace:
                 self.trace.record("商城周记录", "本周已领取")
@@ -23,9 +24,13 @@ class ShopTasks:
             return
         if not in_shop:
             self.tap("舰桥 商城", BRIDGE["商城"], self.guard("shop_entry"))
-        self.shop_screen()
+        self.shop_screen(week)
 
-    def shop_screen(self):
+    def check_shop_week(self, week):
+        if self.shop_record is not None and shop_week() != week:
+            raise RuntimeError("商城已到每周刷新时间，请重新打开商城后核对领取状态。")
+
+    def shop_screen(self, week):
         hot = self.guard("shop_hot")
         gifts = self.guard("shop_gifts")
         period = self.guard("shop_period")
@@ -39,7 +44,7 @@ class ShopTasks:
         free = self.guard("shop_free")
         taken = self.guard("shop_taken")
         state, _ = self.wait("周期页吼姆秘宝", free, taken, period, stable_for=0.65)
-        week = shop_week()
+        self.check_shop_week(week)
         if state == 0:
             self.claim_shop_chest(week, free, taken)
         elif state == 1:
@@ -69,13 +74,12 @@ class ShopTasks:
                 self.save_shop_claim(week)
 
         def ready(image, check):
-            if self.shop_record is not None and shop_week() != week:
-                raise RuntimeError("商城已到每周刷新时间，请重新打开商城后再领取。")
+            self.check_shop_week(week)
             return check(image)
 
         try:
             self.tap("吼姆秘宝 免费", SHOP_FREE, lambda image: ready(image, free),
-                     observe=lambda delay: observe_result(delay, allow_details=True))
+                     observe=lambda delay: observe_result(delay, allow_details=True), free_claim=True)
             if result == 2:
                 # 等完上次点击间隔再复核详情页。确认后即使弹窗没有关闭也不能再次确认。
                 self.tap("吼姆秘宝 确认免费领取", SHOP_CONFIRM, lambda image: ready(image, details),
@@ -83,13 +87,14 @@ class ShopTasks:
             if result == 0:
                 self.tap("吼姆秘宝奖励确定", CONFIRM, dialog)
                 self.wait("奖励确定后的周期页", self.guard("shop_period"), stable_for=0.5)
-        except (RuntimeError, OSError) as error:
+        except (RuntimeError, OSError, KeyboardInterrupt) as error:
             if clicked:
-                self.report_result("shop_reward", "待核对", str(error))
+                self.report_result("shop_reward", "待核对", str(error) or "键盘中断")
             raise
         self.report_result("shop_reward", "已完成", "已领取本周吼姆秘宝。")
 
     def save_shop_claim(self, week):
+        self.check_shop_week(week)
         if self.shop_record is not None:
             try:
                 mark_claimed(week, self.shop_record)

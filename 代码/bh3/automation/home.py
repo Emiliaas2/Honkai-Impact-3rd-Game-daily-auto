@@ -72,16 +72,19 @@ class HomeTasks:
             self.report_result("home_gold", "已跳过", "未识别到金币图标状态，未点击。")
 
     def expedition_rewards(self):
-        for _ in range(12):
+        # 最后一次只核对列表，不能再点击。
+        limit = 12
+        for claimed in range(limit + 1):
             _, frame = self.wait("远征列表", self.guard("expedition"))
             row = next((dy for dy in EXPEDITION_OFFSETS if self.v.has(frame, "expedition_claim", dy=dy)), None)
             if row is None:
                 return
+            if claimed == limit:
+                raise RuntimeError("远征领奖次数达到单轮上限，仍有可领行，请检查列表。")
             point = EXPEDITION_CLAIM[0], EXPEDITION_CLAIM[1] + row
             self.tap("领取已完成远征", point, lambda image: self.v.page(image, "expedition")
                      and self.v.has(image, "expedition_claim", dy=row) and yellow(image, point))
             self.dismiss_reward("reward_expedition", "远征奖励确定")
-        raise RuntimeError("远征领奖次数达到单轮上限，请检查列表。")
 
     def expedition_dispatch(self):
         expedition = self.guard("expedition")

@@ -75,6 +75,12 @@ class Interaction:
             self.last = frame
         return frame
 
+    def record_frame(self, frame):
+        """意外回到登录页时，取样与中止截图也只保留登录入口。"""
+        if isinstance(frame, (bytes, bytearray)) and self.v is not None and self.v.page(frame, "login"):
+            return login_preview(frame)
+        return frame
+
     def wait(self, label, *conditions, timeout=10, stable_for=0, during_login=False, sample_at=()):
         self.stage = label
         if self.trace:
@@ -93,23 +99,22 @@ class Interaction:
             current = next((i for i, check in enumerate(conditions) if check(frame)), None)
             now = self.running_time()
             if self.trace and sample_index < len(sample_at) and now - started >= sample_at[sample_index]:
-                self.trace.record("结果取样", label, frame)
+                self.trace.record("结果取样", label, self.record_frame(frame))
                 sample_index += 1
             if current != previous:
                 since = now
             elif current is not None and now - since >= (stable_for(frame) if callable(stable_for) else stable_for):
-                if during_login and self.v.page(frame, "login"):
-                    frame = login_preview(frame)
-                self.last = frame
+                self.last = self.record_frame(frame)
                 if self.trace:
-                    self.trace.record("界面匹配", label, frame, 匹配分支=current + 1)
-                return current, frame
+                    self.trace.record("界面匹配", label, self.last, 匹配分支=current + 1)
+                return current, self.last if during_login else frame
             previous = current
             time.sleep(0.22)
+        self.last = self.record_frame(self.last)
         raise WaitTimeout(f"等待{label}超时。")
 
     def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
-            already_there=None, observe=None):
+            already_there=None, observe=None, free_claim=False):
         guards = (condition, already_there) if already_there is not None else (condition,)
         branch, frame = self.wait(label, *guards, during_login=during_login)
         if branch == 1:
@@ -134,9 +139,10 @@ class Interaction:
                         return
                     raise RuntimeError(f"点击前界面已变化，停在{label}。")
                 check_cancel(self.args)
-                if spends and self.current_step and not self.resource_attempted:
+                if (spends or free_claim) and self.current_step and not self.resource_attempted:
                     if self.trace:
-                        self.trace.record("准备确认资源", label, point=point, 任务键=self.current_step)
+                        event = "准备免费领取" if free_claim else "准备确认资源"
+                        self.trace.record(event, label, point=point, 任务键=self.current_step)
                     self.resource_attempted = True
                 self.window.click(point, hold=hold, check_stop=self.check_stop)
             except WindowNotReady as error:

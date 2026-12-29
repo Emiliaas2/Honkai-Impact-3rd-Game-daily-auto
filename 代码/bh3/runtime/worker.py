@@ -37,7 +37,7 @@ def restore_worker_output():
 
 
 def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=False, game_settings=None, resume=False,
-                     replay=None, no_history=FROZEN, record_dir=None):
+                     replay=None, no_history=FROZEN, record_dir=None, resume_source=None):
     args = [sys.executable]
     if not FROZEN:
         args.extend(("-B", "-X", "utf8", "-u", str(ENTRY_SCRIPT)))
@@ -60,6 +60,8 @@ def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=Fals
             args.extend(("--record-dir", str(record_dir)))
     if resume:
         args.append("--resume")
+        if resume_source is not None:
+            args.extend(("--resume-source", resume_source))
     if output is not None:
         args.extend(("--output", str(output)))
     args.extend(("--wait", "8", "--cancel-file", str(flag), "--steps", *keys))
@@ -70,7 +72,7 @@ def worker_arguments(mode, keys, commissions, flag, *, output=None, monitor=Fals
 
 class Worker:
     def __init__(self, mode, keys, commissions, *, output=None, monitor=False, game_settings=None, resume=False,
-                 replay=None, no_history=FROZEN, record_dir=None):
+                 replay=None, no_history=FROZEN, record_dir=None, resume_source=None):
         self.cancel_directory = tempfile.TemporaryDirectory(prefix="bh3-stop-")
         self.flag = Path(self.cancel_directory.name) / "stop"
         self.messages = SimpleQueue()
@@ -79,7 +81,7 @@ class Worker:
             self.process = subprocess.Popen(
                 worker_arguments(mode, keys, commissions, self.flag, output=output, monitor=monitor,
                                  game_settings=game_settings, resume=resume, replay=replay, no_history=no_history,
-                                 record_dir=record_dir),
+                                 record_dir=record_dir, resume_source=resume_source),
                 cwd=APP_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW,
@@ -96,8 +98,9 @@ class Worker:
                     if line.startswith(LIVE_EVENT_PREFIX):
                         try:
                             entry = json.loads(line[1:])
-                        except ValueError:
-                            continue
+                        except (ValueError, RecursionError):
+                            # 将缺失的事件交给进度模型处理，不能静默丢弃确认记录。
+                            entry = {}
                         self.messages.put(("trace", entry))
                     else:
                         self.messages.put(("line", line.rstrip("\r\n")))

@@ -42,4 +42,13 @@ def load_presets(file):
 def save_presets(file, presets):
     data = {name: {"steps": list(preset.steps), "commissions": preset.commissions}
             for name, preset in presets.items()}
+    # 旧客户端不能识别的任务也可能属于有效的新版本预设。
+    stored = read_settings(file).get("presets", {})
+    if not isinstance(stored, dict):
+        raise ValueError("任务预设的格式无效。")
+    for name, value in stored.items():
+        if not TaskSelection.from_data(value):
+            if name in data:
+                raise ValueError("同名预设无法读取，请改用其他名称。")
+            data[name] = value
     save_setting(file, "presets", data)

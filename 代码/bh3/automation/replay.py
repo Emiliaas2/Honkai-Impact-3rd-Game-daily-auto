@@ -12,6 +12,21 @@ from .targets import F8, F9
 from .steps import STEP_BY_KEY, check_cancel
 
 
+# 同一返回键和奖励确认键用于多个页面。只比较两端都能确定语义的动作，
+# 旧版泛称（如“从当前页面返回舰桥”）和未知名称仍只核对坐标。
+ACTION_GROUPS = (
+    ("商城返回舰桥",), ("任务主菜单",), ("舰团主菜单",), ("委托回收主菜单",), ("材料活动主菜单",),
+    ("记忆战场主菜单", "记忆战场返回舰桥", "战场读数不完整，返回舰桥"),
+    ("远征返回家园", "重试远征返回家园"), ("打工返回家园", "续跑前从打工返回家园", "从打工返回家园"),
+    ("家园返回舰桥",), ("委托回收返回舰团大厅",), ("返回舰团大厅",), ("关闭登录福利页",),
+    ("舰团奖池奖励确定",), ("舰团贡献奖励确定",), ("远征奖励确定",), ("打工奖励确定",),
+    ("吼姆秘宝奖励确定",), ("作战任务奖励确定",), ("每日历练值奖励确定",), ("减负奖励确定",),
+    ("月卡奖励确定",), ("月卡累计奖励确定",), ("签到奖励确定", "每日签到奖励确定"),
+    *((f"战场减负 · 首领 {n}", f"自动确认 战场减负 · 首领 {n}") for n in range(1, 4)),
+)
+ACTION_BY_LABEL = {label: group[0] for group in ACTION_GROUPS for label in group}
+
+
 class ReplayGap(Exception):
     """当前动作之后的画面没有录到，不能沿用历史结果。"""
 
@@ -40,6 +55,8 @@ def segments(entries):
 def replay_args(directory, entries, cancel_file):
     progress = RunProgress()
     progress.consume(entries)
+    if progress.damaged:
+        raise ReplayGap("步骤事件不连续或结果异常，请检查原始记录。")
     plan = progress.selection
     if plan:
         steps, count, mode = plan.steps, plan.commissions, progress.mode
@@ -154,7 +171,7 @@ class ReplayDaily(Daily):
         return F9 if F9 in keys and isinstance(step, str) and step.startswith("取消 ") else F8
 
     def tap(self, label, point, condition, *, confirmed=False, hold=0, spends=False, during_login=False,
-            already_there=None, observe=None):
+            already_there=None, observe=None, free_claim=False):
         del confirmed, hold, during_login
         click = self.chunk.click
         if already_there is not None and (click is None or click.get("步骤") != label):
@@ -171,9 +188,12 @@ class ReplayDaily(Daily):
         if self.chunk.click is None:
             raise ReplayGap(f"当前流程会点击「{label}」，历史记录到此结束。")
         recorded = self.chunk.click.get("点击坐标")
-        if recorded != list(point):
+        previous = self.chunk.click.get("步骤")
+        old = ACTION_BY_LABEL.get(previous) if isinstance(previous, str) else None
+        current = ACTION_BY_LABEL.get(label)
+        if recorded != list(point) or (old and current and old != current):
             raise ReplayDifference(f"当前会点击「{label}」{point}，历史点击「{self.chunk.click.get('步骤', '')}」{recorded}。")
-        if spends and self.current_step:
+        if (spends or free_claim) and self.current_step:
             self.resource_attempted = True
         self.chunk = next(self.chunks)
         self.position = 0
@@ -185,7 +205,11 @@ class ReplayDaily(Daily):
 
 def replay_run(vision, directory, cancel_file=None):
     directory = directory.resolve()
-    entries = TraceReader(directory).entries()
+    try:
+        entries = list(TraceReader(directory).iter_entries(strict=True))
+    except (ValueError, RecursionError):
+        print("回放样本不足 · 步骤日志损坏或尚未写完。", flush=True)
+        return 3
     terminal = next((entry for entry in reversed(entries) if entry.get("事件") in ("完成", "中止")), {})
     worker = None
     print(f"回放记录 · {directory.name}", flush=True)

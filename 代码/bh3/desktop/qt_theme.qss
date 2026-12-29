@@ -52,7 +52,7 @@ QLabel#pathFeedback[tone="error"] {
     color: $warning_text;
 }
 QLabel#currentTitle {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 700;
     color: $title;
 }
@@ -79,7 +79,7 @@ QLabel#status[tone="error"], QLabel#cost {
     color: $warning_text;
 }
 QLabel#cost {
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 5px;
 }
 QFrame#panel, QFrame#bar {
@@ -120,7 +120,7 @@ QSplitter::handle {
     width: 10px;
 }
 QCheckBox {
-    min-height: 20px;
+    min-height: 22px;
     spacing: 7px;
     color: $text;
 }
@@ -281,4 +281,57 @@ QProgressBar {
 QProgressBar::chunk {
     background: $accent;
     border-radius: 3px;
+}
+
+QLabel#order {
+    font-size: 12px;
+    font-weight: 600;
+    color: $accent_text;
+}
+QLabel#planSummary {
+    font-size: 15px;
+    font-weight: 700;
+    color: $title;
+}
+QLabel#planNote {
+    color: $muted;
+}
+QLabel#planNote[warning="true"], QLabel#resumeNote {
+    color: $warning_text;
+    font-weight: 600;
+}
+QPlainTextEdit#resultDetail {
+    background: $warning_surface;
+    color: $warning_text;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 2px 5px;
+    selection-background-color: $accent;
+    selection-color: $on_accent;
+}
+QPlainTextEdit#resultDetail:focus, QPlainTextEdit#log:focus, QPushButton:enabled:focus {
+    border: 1px solid $accent;
+}
+QCheckBox:focus {
+    color: $accent_text;
+    background: $accent_surface;
+    border-radius: 3px;
+}
+QMenu {
+    background: $panel;
+    border: 1px solid $control_border;
+    padding: 5px;
+}
+QMenu::item {
+    padding: 7px 24px 7px 12px;
+    border-radius: 5px;
+}
+QMenu::item:selected {
+    color: $accent_text;
+    background: $accent_surface;
+}
+QMenu::separator {
+    height: 1px;
+    margin: 4px;
+    background: $border;
 }

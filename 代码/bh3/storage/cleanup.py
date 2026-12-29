@@ -48,7 +48,7 @@ def _inspect(path, cutoff):
         last_event = entry.get("事件")
         if entry.get("结果") in ("待核对", "失败"):
             return None
-        if last_event == "准备确认资源":
+        if last_event in ("准备确认资源", "准备免费领取"):
             task = entry.get("任务键")
             if not isinstance(task, str):
                 return None
@@ -58,7 +58,7 @@ def _inspect(path, cutoff):
                 unreferenced.discard(entry[key])
         progress.consume((entry,))
     terminal = ("预演", "中止") if match[1] == "预演" else ("完成", "中止")
-    if last_event not in terminal or unreferenced:
+    if progress.damaged or last_event not in terminal or unreferenced:
         return None
     # 旧日志可能没有可解析的计划。无法将资源确认对应到明确结果时也保留。
     if progress.with_result("待核对") or not attempts.issubset(progress.results):

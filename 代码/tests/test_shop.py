@@ -40,7 +40,7 @@ class ShopTests(unittest.TestCase):
         self.clicks = []
         self.trace = Mock()
 
-    def run_shop(self, frames):
+    def run_shop(self, frames, week_clock=None):
         # 实机领取后宝箱移至第二排，没有同卡直接显示 1/1 的实机截图。
         vision = Mock(wraps=self.v)
         real_page = self.v.page
@@ -73,7 +73,7 @@ class ShopTests(unittest.TestCase):
                 patch("bh3.automation.interaction.pressed", return_value=False), \
                 patch("bh3.automation.interaction.yellow",
                       side_effect=lambda f, p: p == MAIN if f is sentinel.taken else yellow(f, p)), \
-                patch("bh3.automation.shop.shop_week", return_value=self.week):
+                patch("bh3.automation.shop.shop_week", return_value=self.week, side_effect=week_clock):
             clock.monotonic.return_value = 0.0
 
             def advance(seconds):
@@ -228,3 +228,86 @@ class ShopTests(unittest.TestCase):
                 patch("bh3.automation.shop.mark_claimed", side_effect=AssertionError("回放写入周记录")), \
                 redirect_stdout(StringIO()):
             self.assertEqual(replay_run(self.v, self.trace.directory), 0)
+
+    def test_week_change_before_limit_and_after_free_click(self):
+        for frames, threshold, expected in (
+                ([self.bridge, self.gifts, sentinel.taken, self.bridge], 2, [BRIDGE["商城"], SHOP_PERIOD]),
+                ([self.period, self.details, self.reward], 1, [SHOP_FREE]),
+                ([self.period, self.reward, self.after, self.bridge], 1, [SHOP_FREE])):
+            with self.subTest(threshold=threshold, details=frames[1] is self.details):
+                self.clicks.clear()
+
+                def week_clock():
+                    return self.week if len(self.clicks) < threshold else "2027-01-04"
+
+                with self.assertRaisesRegex(RuntimeError, "刷新"):
+                    self.run_shop(frames, week_clock)
+                self.assertEqual(self.clicks, expected)
+                self.assertFalse(self.path.exists())
+                self.assertEqual(self.daily.results["shop_reward"], "待核对" if threshold == 1 else "中止")
+
+    def test_log_failure_after_free_click_cannot_resume(self):
+        for error in (OSError("记录失败"), KeyboardInterrupt()):
+            with self.subTest(error=type(error)):
+                self.clicks.clear()
+
+                def record(event, *args, **kwargs):
+                    if event == "已点击":
+                        raise error
+
+                self.trace.record.side_effect = record
+                with self.assertRaises(type(error)):
+                    self.run_shop([self.period, self.details])
+                self.assertEqual(self.clicks, [SHOP_FREE])
+                self.assertEqual(self.daily.results["shop_reward"], "待核对")
+                self.assertFalse(self.path.exists())
+
+    def test_replay_distinguishes_same_point_but_accepts_legacy_labels(self):
+        self.trace = DebugTrace(self.root, kind="运行")
+        self.trace.record("本轮计划", "本轮任务", 模式="run", 任务=["shop_reward"], 委托上限=1)
+        self.run_shop([self.bridge, self.hot, self.gifts, self.period, self.details,
+                       self.reward, self.after, self.bridge])
+        self.trace.record("完成", "返回舰桥")
+        data = self.trace.log.read_text(encoding="utf-8")
+        with patch("bh3.automation.shop.claimed", side_effect=AssertionError("读取周记录")), \
+                patch("bh3.automation.shop.mark_claimed", side_effect=AssertionError("写入周记录")), \
+                redirect_stdout(StringIO()):
+            for name, expected in (("商城返回舰桥", 0), ("任务主菜单", 2), ("舰团主菜单", 2),
+                                   ("旧版返回", 0), ("", 0)):
+                with self.subTest(name=name):
+                    self.trace.log.write_text(data.replace("商城返回舰桥", name), encoding="utf-8")
+                    self.assertEqual(replay_run(self.v, self.trace.directory), expected)
+
+    def test_replay_does_not_certify_broken_log(self):
+        mark_claimed(self.week, self.path)
+        self.trace = DebugTrace(self.root, kind="运行")
+        self.trace.record("本轮计划", "本轮任务", 模式="run", 任务=["shop_reward"], 委托上限=1)
+        self.run_shop([self.bridge])
+        self.trace.record("完成", "返回舰桥")
+        data = self.trace.log.read_bytes()
+        with redirect_stdout(StringIO()):
+            for broken in (b"{invalid}\n" + data, data.split(b"\n", 1)[1], data[:-3]):
+                self.trace.log.write_bytes(broken)
+                self.assertEqual(replay_run(self.v, self.trace.directory), 3)
+
+    def test_replay_checks_known_boss_and_reward_actions(self):
+        from bh3.automation.arena import SWEEP
+        from bh3.automation.replay import ReplayDaily, ReplayDifference
+        from bh3.automation.targets import BACK
+
+        for old, current, point, changed in (
+                ("自动确认 战场减负 · 首领 1", "自动确认 战场减负 · 首领 2", SWEEP, True),
+                ("战场减负 · 首领 2", "自动确认 战场减负 · 首领 2", SWEEP, False),
+                ("每日签到奖励确定", "吼姆秘宝奖励确定", CONFIRM, True),
+                ("远征返回家园", "打工返回家园", BACK, True),
+                ("从打工返回家园", "打工返回家园", BACK, False)):
+            with self.subTest(old=old), redirect_stdout(StringIO()):
+                args = SimpleNamespace(steps=["arena_sweep"])
+                entries = [dict(事件="已点击", 步骤=old, 点击坐标=list(point))]
+                daily = ReplayDaily(self.v, self.root, args, entries, {})
+                daily.wait = Mock()
+                if changed:
+                    with self.assertRaises(ReplayDifference):
+                        daily.tap(current, point, Mock())
+                else:
+                    daily.tap(current, point, Mock())
