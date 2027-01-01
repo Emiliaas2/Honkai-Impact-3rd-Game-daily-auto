@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from bh3.automation.arena import BOSSES, CONFIRM_RESULT, DISMISS_UNLOCK, SWEEP
 from bh3.automation.arena_vision import (
-    Arena, arena_card, arena_page, arena_result, arena_unlock, read_arena,
+    Arena, arena_card, arena_page, arena_result, arena_unlock, challenge_arena_card, read_arena,
 )
 from bh3.automation.daily import Daily
 from bh3.automation.preview import preview_action
@@ -223,15 +223,78 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(clicks, [MAIN])
         self.assertFalse(self.daily.resource_attempted)
 
-    def test_missing_entry_returns_home(self):
+    def run_frames(self, frames, *, materials=False):
         d = self.daily
-        d.wait = Mock(return_value=(0, bytes(WIDTH * 382 * 3)))
-        d.tap = Mock()
-        d.arena_screen = Mock()
-        d.execute_step("arena_sweep", d.arena_entry)
-        self.assertEqual(d.tap.call_args.args[1], (108, 21))
-        d.arena_screen.assert_not_called()
-        self.assertEqual(d.results["arena_sweep"], "已跳过")
+        if materials:
+            d.selected |= {"material_sweep"}
+        clicks = []
+        with Images(), patch("bh3.automation.interaction.time") as clock:
+            d.v = Vision(DEFAULT_FRAMES)
+            sequence = iter(d.v.read(n) for n in frames)
+            d.window = Mock()
+            d.window.capture.return_value = next(sequence)
+
+            def advance(point, **kwargs):
+                clicks.append(point)
+                d.window.capture.return_value = next(sequence)
+
+            def sleep(seconds):
+                clock.monotonic.return_value += seconds
+
+            d.window.click.side_effect = advance
+            d.check_stop = Mock()
+            clock.monotonic.return_value = 0
+            clock.sleep.side_effect = sleep
+            d.run()
+            self.assertIsNone(next(sequence, None))
+        return clicks
+
+    def test_recommended_arena_goes_straight_to_bosses(self):
+        self.assertEqual(self.run_frames([55, 56, 64, 55]), [(626, 179), (339, 297), MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+
+    def test_challenge_fallback_then_materials_from_remembered_tab(self):
+        clicks = self.run_frames([55, "57a", "57b", 62, 59, "62a", 55, "57b", "57a", 73, 55], materials=True)
+        self.assertEqual(clicks, [(626, 179), (387, 56), (237, 205), SWEEP, CONFIRM_RESULT, MAIN,
+                                  (626, 179), (197, 55), (129, 310), MAIN])
+        self.assertEqual(self.daily.results, {"arena_sweep": "已完成", "material_sweep": "已跳过"})
+
+    def test_starts_on_challenge_when_only_arena_selected(self):
+        self.assertEqual(self.run_frames(["57b", 64, 55]), [(237, 205), MAIN])
+        self.assertEqual(self.daily.results["arena_sweep"], "已完成")
+
+    def test_missing_challenge_tab_reports_failure(self):
+        self.assertEqual(self.run_frames([55, 66, 55]), [(626, 179), (108, 21)])
+        self.assertEqual(self.daily.results["arena_sweep"], "失败")
+        self.assertFalse(self.daily.resource_attempted)
+
+    def test_missing_challenge_title_never_clicks_another_card(self):
+        with patch("bh3.automation.arena.challenge_arena_card", return_value=None):
+            self.assertEqual(self.run_frames([55, "57a", "57b", 55]), [(626, 179), (387, 56), (108, 21)])
+        self.assertEqual(self.daily.results["arena_sweep"], "失败")
+        self.assertFalse(self.daily.resource_attempted)
+
+    def test_challenge_requires_unique_title_and_selected_task(self):
+        with Images():
+            vision = Vision(DEFAULT_FRAMES)
+            frame = bytearray(vision.read("57b"))
+            when = self.daily.args.replay_time
+            self.assertEqual(preview_action(vision, frame, {"material_sweep"}, replay_time=when).point, (197, 55))
+            self.assertIsNone(preview_action(vision, frame, {"month"}, replay_time=when).point)
+            # 用原图标题重复、遮挡来验证拒绝歧义和缺失的输入。
+            for y in range(314, 330):
+                start = (y * WIDTH + 179) * 3
+                other = start + 137 * 3
+                frame[other:other + 156] = frame[start:start + 156]
+            self.assertIsNone(challenge_arena_card(frame))
+            for y in range(314, 330):
+                start = (y * WIDTH + 179) * 3
+                frame[start:start + 156] = bytes(156)
+            self.assertEqual(challenge_arena_card(frame), (374, 205))
+            for y in range(314, 330):
+                start = (y * WIDTH + 316) * 3
+                frame[start:start + 156] = bytes(156)
+            self.assertIsNone(challenge_arena_card(frame))
 
     def test_debug_cancel_does_not_spend(self):
         d = self.daily
@@ -249,6 +312,7 @@ class ArenaTests(unittest.TestCase):
             for n in vision.files.keys() - set(range(58, 65)) - ARENA_BRANCHES:
                 image = vision.read(n)
                 self.assertFalse(arena_page(image) or arena_result(image) or arena_unlock(image), n)
+                self.assertEqual(vision.page(image, "challenge"), n == "57b", n)
                 if n in (65, 66, 67):
                     self.assertIsNone(arena_card(image))
 

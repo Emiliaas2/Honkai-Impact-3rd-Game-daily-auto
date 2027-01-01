@@ -81,6 +81,7 @@ class Preview(Daily):
             ("work", {"work_rewards", "work_dispatch"}, self.work_screen),
             ("materials", sweep, self.materials_screen),
             ("sortie_material_entry", sweep, self.sortie_screen),
+            ("challenge", sweep, self.sortie_screen),
             ("recommend", sweep, self.sortie_screen),
             ("tasks", tasks, lambda: self.tasks_screen(final="early_tasks" not in self.selected)),
             ("tasks_other", tasks, lambda: self.tasks_screen(final="early_tasks" not in self.selected)),
@@ -105,7 +106,7 @@ class Preview(Daily):
                 self.arena_feedback()
         if ("arena_sweep" in self.selected and self.arena_open()
                 and self.v.has(self.last, "recommend_home")
-                and (self.v.page(self.last, "recommend") or self.v.page(self.last, "sortie_active"))):
+                and any(self.v.page(self.last, page) for page in ("recommend", "sortie_active", "challenge"))):
             self.arena_entry()
         if self.v.page(self.last, "mail"):
             return Action("邮件一键领取尚未接入自动运行。")

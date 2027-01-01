@@ -113,6 +113,36 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(w.resume_button.isEnabled())
 
     @patch("bh3.desktop.qt_run.Worker")
+    @patch("bh3.desktop.qt_run.allow_foreground")
+    def test_arena_failure_stays_visible_after_material_sweep(self, foreground, worker):
+        w = self.window
+        worker.return_value.stopping = False
+        tasks = ["fleet_contribution", "arena_sweep", "material_sweep"]
+        w.set_selection(tasks)
+        w.start("run")
+        reason = "未识别到记忆战场入口，未执行减负。"
+        w.update_screenshot([
+            {"事件": "本轮计划", "模式": "run", "任务": tasks, "委托上限": 1},
+            {"事件": "任务结果", "任务键": tasks[0], "结果": "已跳过", "原因": "本周舰团贡献最高档已领取。"},
+            {"事件": "任务结果", "任务键": tasks[1], "步骤": "记忆战场减负", "结果": "失败", "原因": reason},
+            {"事件": "执行项目", "任务键": tasks[2], "步骤": "材料远征减负"},
+        ])
+        self.assertIn(reason, w.result_detail.toPlainText())
+        w.update_screenshot([
+            {"事件": "任务结果", "任务键": tasks[2], "步骤": "材料远征减负", "结果": "已完成"},
+            {"事件": "完成", "步骤": "返回舰桥"},
+        ])
+        w.finish(0)
+        self.assertEqual(w.status.text(), "任务失败")
+        self.assertFalse(w.result_detail.isHidden())
+        self.assertIn("记忆战场减负", w.result_detail.toPlainText())
+        self.assertIn(reason, w.result_detail.toPlainText())
+        self.assertNotIn("舰团", w.result_detail.toPlainText())
+        self.assertEqual(w.overlay.action, "失败 · 记忆战场减负")
+        self.assertEqual(w.overlay.phase, reason)
+        self.assertEqual(w.overlay.tone, "warning_text")
+
+    @patch("bh3.desktop.qt_run.Worker")
     def test_preview_and_replay_preserve_resume(self, worker):
         window = self.window
         worker.return_value.stopping = False

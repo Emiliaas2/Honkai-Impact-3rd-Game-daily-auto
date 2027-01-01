@@ -56,10 +56,17 @@ class LoginTasks:
         if self.selected == {"arena_sweep"} or getattr(self.args, "resume", False):
             recovery += ("arena",)
             entry.append(arena_page)
+        if self.selected == {"arena_sweep"} and self.arena_open():
+            recovery += ("challenge",)
+            entry.append(self.guard("challenge"))
         self.log("正在识别进入游戏入口。若游戏要求输入账号或完成验证，请在游戏窗口处理。", flush=True)
         current, frame = self.wait("进入游戏入口或游戏内页面", *entry, timeout=LOGIN_TIMEOUT,
                                    stable_for=1, during_login=True)
         page = (pages + recovery)[current]
+        if page == "challenge":
+            self.execute_step("arena_sweep", lambda: self.challenge_entry(frame))
+            self.selected -= {"arena_sweep"}
+            return True
         if page == "shop" and self.selected == {"shop_reward"}:
             self.execute_step("shop_reward", lambda: self.shop_reward(in_shop=True))
             self.selected -= {"shop_reward"}

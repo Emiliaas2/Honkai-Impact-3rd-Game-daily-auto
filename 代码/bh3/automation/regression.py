@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from .arena_vision import Arena, arena_card, read_arena
+from .arena_vision import Arena, arena_card, challenge_arena_card, read_arena
 from .expedition import expedition_buttons
 from .preview import preview_action
 from .resources import commissions_left
@@ -24,7 +24,7 @@ ACTION_FRAMES = {
     "expedition_dispatch": (38, 39, "40a", 41, 42, "42a"),
     "work_rewards": (43, 44, 45),
     "work_dispatch": (46, 47, 48, 49, 50, 51, 52, 53),
-    "arena_sweep": (55, 56, 57, 58, 59, 60, "60a", 61, "61a", "61b", 62, "62a", 63, "63a", "63b", 64),
+    "arena_sweep": (55, 56, 57, "57a", "57b", 58, 59, 60, "60a", 61, "61a", "61b", 62, "62a", 63, "63a", "63b", 64),
     "material_sweep": (65, 66, 67, 68, 69, 71, 72, 73),
     "daily_rewards": (74, 75, 76, 77, 78, 80, 81),
 }
@@ -64,6 +64,8 @@ def check_samples(vision):
         53: vision.work_clocks(dispatched) > clocks_before and vision.has(dispatched, "work_notice_clear"),
         56: arena_card(vision.read(56)) == (339, 297),
         57: arena_card(vision.read(57)) == (550, 297),
+        "57a": arena_card(vision.read("57a")) is None,
+        "57b": challenge_arena_card(vision.read("57b")) == (237, 205),
         69: exhausted_cards(available) == 0 and vision.reduce_available(available),
         73: exhausted_cards(exhausted) == 3 and not vision.reduce_available(exhausted),
         80: vision.has(vision.read(80), "daily_done"),

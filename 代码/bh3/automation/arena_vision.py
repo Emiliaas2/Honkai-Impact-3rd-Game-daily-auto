@@ -45,6 +45,20 @@ def arena_card(image):
     return matches[0] if len(matches) == 1 else None
 
 
+def challenge_arena_card(image):
+    # 挑战卡片可横向滚动。只在标题行找完整的「记忆战场」，不读取倒计时和奖励数。
+    matches = set()
+    for y in range(314, 318):
+        line = columns(image, 0, y, WIDTH, 14, threshold=142)
+        for x in range(36, 604):
+            if sum((a ^ b).bit_count() for a, b in zip(CARD, line[x:x + len(CARD)])) <= 100:
+                matches.add(x)
+    if len(matches) == 1:
+        # 标题距卡片左边约 5 像素，点击卡片中部，避开右边的翻页箭头。
+        return min(matches.pop() + 56, 630), 205
+    return None
+
+
 def arena_result(image):
     return (yellow(image, (294, 280)) and yellow(image, (386, 280))
             and _matches(image, RESULT, 438, 169, 14, 90, 110))

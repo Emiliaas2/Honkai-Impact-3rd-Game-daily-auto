@@ -107,6 +107,8 @@ FIXTURES = {
     55: ("bridge", "出击", BRIDGE["出击"]),
     56: ("recommend", "记忆战场中间入口", (339, 297)),
     57: ("recommend", "记忆战场右侧入口", (550, 297)),
+    "57a": ("recommend", "推荐页无战场，切换到挑战", (387, 56)),
+    "57b": ("challenge", "挑战页记忆战场", (237, 205)),
     58: (arena_page, "第一位首领", SWEEP),
     59: (arena_result, "战场结算确定", CONFIRM_RESULT),
     60: (arena_page, "第一位首领继续减负", SWEEP),

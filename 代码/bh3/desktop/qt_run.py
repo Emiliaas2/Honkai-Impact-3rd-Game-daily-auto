@@ -377,6 +377,14 @@ class RunController:
             self.stage.setText(f"{stage} · {status}" if tone != "done" else stage)
             self.overlay.task = f"本轮 · {status}"
             self.overlay.tone = "success_text" if tone == "done" else "warning_text"
+            # 后续任务仍可成功，结束时让浮层显示需要处理的项目。
+            if not self.run_result.damaged:
+                for outcome in ("失败", "待核对", "部分完成"):
+                    if keys := self.run_result.with_result(outcome):
+                        key = keys[0]
+                        self.overlay.action = f"{outcome} · {STEP_BY_KEY[key].label}"
+                        self.overlay.phase = self.run_result.reasons.get(key) or "请在主窗口核对任务结果。"
+                        break
             self.overlay.update()
         else:
             if self.mode in ("run", "debug") and self.run_result.damaged:

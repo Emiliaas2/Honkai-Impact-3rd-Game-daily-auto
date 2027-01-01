@@ -19,6 +19,8 @@ WORK_DISPATCH_CANCEL = (242, 329)
 TASKS_CATEGORY_POINT = (74, 72)
 TASKS_TAB_POINT = (74, 115)
 RECOMMEND_HOME = (108, 21)
+RECOMMEND_TAB = (197, 55)
+CHALLENGE_TAB = (387, 56)
 RECOMMEND_MATERIAL_POINT = (129, 310)
 SORTIE_MATERIAL_POINT = (417, 302)
 DAILY_REWARD_POINTS = ((646, 339), (552, 339), (459, 339), (365, 339), (272, 339))
@@ -128,6 +130,8 @@ REGIONS = {
     "work_notice_clear": (53, 250, 177, 14, 28, 25),
     "recommend": (65, 167, 46, 53, 20, 18),
     "recommend_home": (66, 96, 11, 24, 18, 15),
+    "challenge_tab": ("57a", 371, 48, 32, 16, 16),
+    "challenge_active": ("57b", 365, 46, 44, 20, 18),
     "material_card": (65, 32, 328, 76, 20, 16),
     "sortie_active": (67, 271, 47, 44, 16, 16),
     "sortie_material_card": (67, 268, 331, 59, 17, 16),
@@ -638,6 +642,8 @@ class Vision:
                          or (yellow(image, (x - 36, y)) and yellow(image, (x + 36, y)))))
         if name == "recommend_no_material":
             return match("recommend") and match("recommend_home") and not match("material_card")
+        if name == "challenge":
+            return match("challenge_active") and match("recommend_home")
         if name == "sortie_material_entry":
             return match("sortie_active") and match("sortie_material_card")
         if name in REWARD_UNDERLAYS:

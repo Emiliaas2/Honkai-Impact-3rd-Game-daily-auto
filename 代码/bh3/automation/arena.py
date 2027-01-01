@@ -2,9 +2,11 @@
 
 from datetime import datetime
 
-from .arena_vision import RING_SIZE, arena_card, arena_page, arena_result, arena_unlock, read_arena
+from .arena_vision import (
+    RING_SIZE, arena_card, arena_page, arena_result, arena_unlock, challenge_arena_card, read_arena,
+)
 from .targets import MAIN
-from .vision import RECOMMEND_HOME
+from .vision import CHALLENGE_TAB, RECOMMEND_HOME, RECOMMEND_TAB
 
 
 SWEEP = (490, 360)
@@ -28,16 +30,36 @@ class ArenaTasks:
     def arena_entry(self):
         recommend = self.guard("recommend", "recommend_home")
         sortie = self.guard("sortie_active", "recommend_home")
-        index, frame = self.wait("记忆战场入口", recommend, sortie, stable_for=1)
+        challenge = self.guard("challenge")
+        index, frame = self.wait("记忆战场入口", recommend, sortie, challenge, stable_for=1)
+        if index == 2:
+            return self.challenge_entry(frame)
         if index == 1:
-            self.tap("切换到推荐", (197, 55), sortie)
+            self.tap("切换到推荐", RECOMMEND_TAB, sortie)
             _, frame = self.wait("记忆战场推荐页", recommend, stable_for=1)
         point = arena_card(frame)
-        if point is None:
-            self.tap("记忆战场未找到，返回舰桥", RECOMMEND_HOME, recommend)
-            self.report_result("arena_sweep", "已跳过", "推荐页未识别到记忆战场入口。")
+        if point is not None:
+            self.tap("推荐页记忆战场", point, lambda im: recommend(im) and arena_card(im) == point)
+            return self.arena_screen()
+        if not self.v.has(frame, "challenge_tab"):
+            self.tap("记忆战场未找到，返回舰桥", RECOMMEND_HOME,
+                     lambda im: recommend(im) and arena_card(im) is None and not self.v.has(im, "challenge_tab"))
+            self.report_result("arena_sweep", "失败", "推荐页未找到战场，也未识别到「挑战」标签。")
             return
-        self.tap("推荐页记忆战场", point, lambda im: recommend(im) and arena_card(im) == point)
+        self.tap("切换到挑战", CHALLENGE_TAB,
+                 lambda im: recommend(im) and self.v.has(im, "challenge_tab") and arena_card(im) is None)
+        _, frame = self.wait("记忆战场挑战页", challenge, stable_for=1)
+        self.challenge_entry(frame)
+
+    def challenge_entry(self, frame):
+        challenge = self.guard("challenge")
+        point = challenge_arena_card(frame)
+        if point is None:
+            self.tap("挑战页未找到战场，返回舰桥", RECOMMEND_HOME,
+                     lambda im: challenge(im) and challenge_arena_card(im) is None)
+            self.report_result("arena_sweep", "失败", "挑战页未找到唯一的记忆战场入口，未执行减负。")
+            return
+        self.tap("挑战页记忆战场", point, lambda im: challenge(im) and challenge_arena_card(im) == point)
         self.arena_screen()
 
     def arena_feedback(self):
@@ -69,7 +91,7 @@ class ArenaTasks:
                                   arena_page, stable_for=lambda im: 2 if read_arena(im) is None else 0.65)
         if branch:
             self.tap("战场读数不完整，返回舰桥", MAIN, arena_page)
-            self.report_result("arena_sweep", "已跳过", "无法确认当前首领进度或战场减负按钮状态。")
+            self.report_result("arena_sweep", "失败", "无法确认当前首领进度或战场减负按钮状态，未执行减负。")
             return
         state = read_arena(frame)
         sweeps = 0
@@ -80,7 +102,7 @@ class ArenaTasks:
             row = state.target()
             if row is None:
                 if None in state.progress:
-                    result = "部分完成" if sweeps else "已跳过"
+                    result = "部分完成" if sweeps else "失败"
                     reason = "其他首领进度未识别，停止减负。"
                 else:
                     reason = "各首领均已到达最高难度。"

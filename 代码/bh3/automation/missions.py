@@ -4,6 +4,7 @@ from .targets import MAIN
 from .vision import (
     RECOMMEND_HOME,
     RECOMMEND_MATERIAL_POINT,
+    RECOMMEND_TAB,
     SORTIE_MATERIAL_POINT,
     daily_reward_available,
     daily_reward_target,
@@ -52,8 +53,13 @@ class MissionTasks:
     def sortie_screen(self):
         materials_entry = self.guard("recommend", "material_card")
         sortie_entry = self.guard("sortie_material_entry")
-        state, _ = self.wait("推荐页入口状态", materials_entry, self.guard("recommend_no_material"),
-                             sortie_entry, stable_for=1)
+        entries = (materials_entry, self.guard("recommend_no_material"), sortie_entry)
+        challenge = self.guard("challenge")
+        state, _ = self.wait("推荐页入口状态", *entries, challenge, stable_for=1)
+        if state == 3:
+            # 战场从挑战页进入后，出击菜单可能记住上次的标签。
+            self.tap("材料远征切换到推荐", RECOMMEND_TAB, challenge)
+            state, _ = self.wait("材料远征推荐页", *entries, stable_for=1)
         if state == 1:
             self.leave_recommendation()
             return
