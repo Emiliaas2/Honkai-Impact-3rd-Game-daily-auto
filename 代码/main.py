@@ -147,6 +147,7 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--gui", action="store_true", help="打开步骤选择和运行界面")
+    modes.add_argument("--check-update", action="store_true", help="打开安装版界面并立即检查 GitHub 正式版")
     modes.add_argument("--gui-admin", action="store_true", help="以管理员权限打开新版界面")
     modes.add_argument("--gui-legacy", action="store_true", help="打开原生 Windows 界面")
     modes.add_argument("--setup-gui", action="store_true", help="把 Qt 界面依赖安装到本项目")
@@ -179,6 +180,8 @@ def arguments():
     parser.add_argument("--frames", type=Path, default=DEFAULT_FRAMES, help="关键帧目录")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="预演图和出错画面的目录")
     args = parser.parse_args()
+    if args.check_update:
+        args.gui = True
     if FROZEN and len(sys.argv) == 1:
         args.gui = True
     if not 0 <= args.commissions <= 8:
@@ -407,7 +410,7 @@ def main():
                       file=sys.stderr)
                 return 1
             return launch(steps=args.steps, commissions=args.commissions, output=args.output,
-                          settings_file=args.game_settings, no_history=args.no_history)
+                          settings_file=args.game_settings, no_history=args.no_history, check_update=args.check_update)
         if args.gui_legacy:
             from bh3.desktop.gui import launch
 
@@ -439,4 +442,16 @@ def main():
 
 
 if __name__ == "__main__":
+    if FROZEN:
+        # 主窗口和执行子进程各持有一份共享句柄，最后一个进程退出后才允许安装。
+        from bh3.updates.client import hold_installation
+
+        try:
+            installation_lock = hold_installation()
+        except OSError as error:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(None, f"正在更新或无法访问运行目录，请稍后重试。\n{error}",
+                                             "崩坏3日常清理", 0x30)
+            sys.exit(1)
     sys.exit(main())

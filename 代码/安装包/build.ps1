@@ -8,6 +8,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'update-signing.ps1')
 $code = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $project = Split-Path -Parent $code
 $version = if ($ReleaseVersion) { $ReleaseVersion } else {
@@ -39,6 +40,8 @@ $icon = Join-Path $code '资源/程序图标.ico'
 New-Item -ItemType Directory -Path $setup, $release -Force | Out-Null
 
 $versionFile = Join-Path $buildRootPath 'version-info.txt'
+$versionText = Join-Path $buildRootPath 'release-version.txt'
+[IO.File]::WriteAllText($versionText, $version, [Text.Encoding]::ASCII)
 $versionTuple = $version.Replace('.', ', ')
 [IO.File]::WriteAllText($versionFile, @"
 VSVersionInfo(
@@ -62,6 +65,7 @@ $bundle = @(
     '--name', 'BH3Daily', '--distpath', $dist, '--workpath', (Join-Path $buildRootPath 'work'),
     '--specpath', $buildRootPath, '--icon', $icon,
     '--version-file', $versionFile,
+    '--add-data', "${versionText}:.",
     '--add-data', "${icon}:资源",
     '--add-data', "$(Join-Path $code 'bh3/desktop/qt_theme.qss'):bh3/desktop"
 )
@@ -110,35 +114,40 @@ try {
 }
 
 $packagedFrames = Join-Path $application '_internal/标记图片/日常'
+if ([IO.File]::ReadAllText((Join-Path $application '_internal/release-version.txt')) -cne $version) {
+    throw '安装版更新检查使用的版本号不匹配。'
+}
 & $Python -B -X utf8 (Join-Path $code 'main.py') --check-frames --frames $packagedFrames
 if ($LASTEXITCODE -ne 0) { throw "打包版关键帧检查失败，退出码 $LASTEXITCODE。" }
 
-& $Compiler '/Q' "/DAppFiles=$application" "/DReleaseVersion=$version" "/O$setup" "/F$packageBaseName" `
-    (Join-Path $PSScriptRoot '安装配置.iss')
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup 失败，退出码 $LASTEXITCODE。" }
-
 $packageName = "$packageBaseName.exe"
 $packageSource = Join-Path $setup $packageName
-foreach ($executable in (Get-Item -LiteralPath $exe, $packageSource)) {
-    $info = $executable.VersionInfo
-    if (([string] $info.FileVersion).Trim() -ne $version -or ([string] $info.ProductVersion).Trim() -ne $version) {
-        throw "$($executable.Name) 的文件版本或产品版本与目标版本 $version 不一致。"
+$updater = Join-Path $application 'BH3Daily.update.exe'
+$keyDirectory = Join-Path $project '.build-tools'
+$key = Open-UpdateSigningKey -Directory $keyDirectory -Release $release
+try {
+    Build-UpdateHelper -Source (Join-Path $PSScriptRoot 'Updater.cs') -Icon $icon -Output $updater `
+        -PublicKey (Join-Path $keyDirectory 'BH3Daily-UpdateKey.xml')
+
+    & $Compiler '/Q' "/DAppFiles=$application" "/DReleaseVersion=$version" "/O$setup" "/F$packageBaseName" `
+        (Join-Path $PSScriptRoot '安装配置.iss')
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup 失败，退出码 $LASTEXITCODE。" }
+
+    foreach ($executable in (Get-Item -LiteralPath $exe, $packageSource)) {
+        $info = $executable.VersionInfo
+        if (([string] $info.FileVersion).Trim() -ne $version -or ([string] $info.ProductVersion).Trim() -ne $version) {
+            throw "$($executable.Name) 的文件版本或产品版本与目标版本 $version 不一致。"
+        }
     }
+    Write-UpdateSignature -Package $packageSource -Key $key
+} finally {
+    $key.Dispose()
 }
 
+$verify = Start-Process -FilePath $updater -ArgumentList "--verify `"$packageSource`" $version" `
+    -WindowStyle Hidden -PassThru -Wait
+if ($verify.ExitCode -ne 0) { throw "更新器未通过安装包签名验证，退出码 $($verify.ExitCode)。" }
+
 $destination = Join-Path $release $packageName
-$pending = Join-Path $release "$packageBaseName.$([guid]::NewGuid().ToString('N')).pending"
-try {
-    Copy-Item -LiteralPath $packageSource -Destination $pending
-    if ($ReleaseVersion) {
-        # 一键打包并发完成时也不能覆盖已发布的同名文件。
-        [IO.File]::Move($pending, $destination)
-    } else {
-        Move-Item -LiteralPath $pending -Destination $destination -Force
-    }
-} finally {
-    if (Test-Path -LiteralPath $pending) {
-        Remove-Item -LiteralPath $pending
-    }
-}
-Get-Item -LiteralPath $destination
+Publish-UpdatePackage -Package $packageSource -Destination $destination -Replace:(-not $ReleaseVersion)
+Get-Item -LiteralPath $destination, "$destination.sig"

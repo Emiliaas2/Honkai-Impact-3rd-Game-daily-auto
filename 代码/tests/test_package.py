@@ -1,8 +1,9 @@
-"""通过临时发布目录验证一键打包，不调用真实编译器。"""
+"""通过临时密钥和发布目录验证一键打包，不调用真实编译器。"""
 
 from datetime import date
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -33,6 +34,51 @@ class PackageTests(unittest.TestCase):
         for current in ("", "2026.2.30.1", "2026.12.24.1", "2026.12.23.65535"):
             with self.subTest(current=current), self.assertRaises(ValueError):
                 one_click.next_version(self.today, current, self.release)
+
+    @unittest.skipUnless(sys.platform == "win32", "更新签名由 Windows DPAPI 保护")
+    def test_signing_key_reuse_and_release_pair(self):
+        # Windows PowerShell 把沙箱的临时目录识别为远程位置，在项目内创建隔离测试脚本。
+        work = one_click.ROOT / "build"
+        work.mkdir(exist_ok=True)
+        temp = TemporaryDirectory(dir=work)
+        self.addCleanup(temp.cleanup)
+        script = Path(temp.name) / "test.ps1"
+        script.write_text(r"""
+param($SigningScript)
+$ErrorActionPreference = 'Stop'
+. $SigningScript
+$dir = Join-Path $PSScriptRoot '测试密钥'
+$inputFile = Join-Path $PSScriptRoot 'sample.exe'
+$target = Join-Path $PSScriptRoot 'BH3Daily-Setup-v2027.1.1.1.exe'
+[IO.File]::WriteAllText($inputFile, 'fixture')
+$key = Open-UpdateSigningKey -Directory $dir -Release $PSScriptRoot
+try { Write-UpdateSignature -Package $inputFile -Key $key } finally { $key.Dispose() }
+Publish-UpdatePackage -Package $inputFile -Destination $target
+$key = Open-UpdateSigningKey -Directory $dir -Release $PSScriptRoot
+try {
+    if (-not $key.VerifyData([IO.File]::ReadAllBytes($target), 'SHA256', [IO.File]::ReadAllBytes("$target.sig"))) {
+        throw '旧包必须可由同一密钥验证'
+    }
+} finally { $key.Dispose() }
+
+function Assert-KeyRejected {
+    try { $key = Open-UpdateSigningKey -Directory $dir -Release $PSScriptRoot }
+    catch { return }
+    $key.Dispose()
+    throw '不应自动替换发布密钥'
+}
+$public = Join-Path $dir 'BH3Daily-UpdateKey.xml'
+[IO.File]::WriteAllText($public, 'changed')
+Assert-KeyRejected
+[IO.File]::Delete((Join-Path $dir 'BH3Daily-UpdateKey.dpapi'))
+Assert-KeyRejected
+[IO.File]::Delete($public)
+Assert-KeyRejected
+""", encoding="utf-8-sig")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                                 "-File", script, one_click.HERE / "update-signing.ps1"],
+                                capture_output=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_double_click_opens_release_directory(self):
         target = self.release / "BH3Daily-Setup-v2026.12.23.1.exe"
@@ -65,5 +111,13 @@ class PackageTests(unittest.TestCase):
                     target.write_bytes(b"test")
 
             run.side_effect = publish
+            for signature in (None, b"wrong size"):
+                if signature:
+                    target.with_suffix(".exe.sig").write_bytes(signature)
+                with self.assertRaisesRegex(RuntimeError, "更新签名"):
+                    one_click.build()
+                self.assertEqual(version.read_bytes(), b"2026.12.22.3\n")
+                target.unlink()
+            target.with_suffix(".exe.sig").write_bytes(bytes(384))
             self.assertEqual(one_click.build(), target)
             self.assertEqual(version.read_bytes(), b"2026.12.23.1\n")

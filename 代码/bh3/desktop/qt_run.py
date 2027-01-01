@@ -45,7 +45,9 @@ class RunController:
 
     def start(self, mode, *, resume=False, replay=None):
         keys = self.selected()
-        if self.worker is not None or (not keys and mode != "replay"):
+        if self.worker is not None or (not keys and mode != "replay") or self.closing:
+            return
+        if self.updates is not None and self.updates.isVisible():
             return
         self.mode = mode
         self.waiting = self.resource_prompt = False
@@ -401,6 +403,10 @@ class RunController:
             self.close()
 
     def closeEvent(self, event: QCloseEvent):
+        if self.updates is not None and not self.updates.shutdown():
+            self.closing = True
+            event.ignore()
+            return
         if self.worker is None:
             self.timer.stop()
             self.overlay.close()

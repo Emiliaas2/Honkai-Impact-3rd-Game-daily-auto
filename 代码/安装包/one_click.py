@@ -63,7 +63,7 @@ def build():
     print("[3/4] 验证识别图和下一步操作", flush=True)
     subprocess.run([*python, "main.py", "--check-frames"], cwd=CODE, check=True)
 
-    print("[4/4] 生成程序，核对打包资源并编译安装包", flush=True)
+    print("[4/4] 生成程序和更新器，编译安装包并校验更新签名", flush=True)
     (ROOT / "build").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT / "build", prefix="package-") as work:
         subprocess.run([
@@ -73,6 +73,9 @@ def build():
         ], cwd=ROOT, check=True, env={**os.environ, "PYTHONUTF8": "1"})
         if not target.is_file() or not target.stat().st_size:
             raise RuntimeError(f"未生成安装包 {target}")
+        signature = target.with_suffix(".exe.sig")
+        if not signature.is_file() or signature.stat().st_size != 384:
+            raise RuntimeError(f"未生成有效的更新签名 {signature}")
         if VERSION.read_bytes() == original:
             pending = Path(work) / "VERSION"
             pending.write_bytes(f"{version}\n".encode("ascii"))
@@ -94,7 +97,7 @@ def main():
     except (OSError, ValueError, RuntimeError) as error:
         print(f"打包失败，{error}", file=sys.stderr)
         return 1
-    print(f"打包完成，安装包位于 {package}")
+    print(f"打包完成，请在 GitHub 正式 Release 中同时上传以下两个文件。\n{package}\n{package}.sig")
     if not args.no_open:
         try:
             os.startfile(str(package.parent))

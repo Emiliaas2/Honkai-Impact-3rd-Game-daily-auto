@@ -18,6 +18,7 @@ from .game_path_dialog import GamePathDialog
 from .qt_layout import DailyLayout, refresh_style
 from .qt_run import RunController
 from .qt_theme import apply_theme
+from .qt_update import setup_updates
 
 
 class DailyWindow(RunController, DailyLayout):
@@ -55,6 +56,7 @@ class DailyWindow(RunController, DailyLayout):
         self.overlay_blocked = False
         self.overlay = GameLogOverlay(apply_theme(QApplication.instance(), self.theme))
         self.build(show_game_log=settings.get("show_game_log") is not False, save_history=save_history)
+        self.updates = setup_updates(self, settings)
         if settings_error:
             self.append_log(f"读取设置失败，已使用默认设置，请核对保存日志开关。{settings_error}")
         try:
@@ -271,6 +273,7 @@ class DailyWindow(RunController, DailyLayout):
         self.cleanup_button.setEnabled(not busy)
         self.replay_button.setEnabled(not busy)
         self.game_path_button.setEnabled(not busy)
+        self.update_button.setEnabled(not busy)
         self.admin_button.setEnabled(not busy)
 
     def refresh_game_path(self):
@@ -349,7 +352,7 @@ def application():
     return app
 
 
-def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=None):
+def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_history=None, check_update=False):
     app = application()
     window = DailyWindow(output=output, settings_file=settings_file, no_history=no_history)
     if steps is not None:
@@ -357,4 +360,6 @@ def launch(*, steps=None, commissions=0, output=None, settings_file=None, no_his
     if commissions:
         window.commissions.setValue(commissions)
     window.show()
+    if check_update and window.updates is not None:
+        QTimer.singleShot(0, window, window.updates.manual_check)
     return app.exec()

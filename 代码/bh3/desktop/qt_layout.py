@@ -169,6 +169,8 @@ class DailyLayout(QMainWindow):
         self.game_path_button = button("游戏路径", "quiet")
         self.game_path_button.clicked.connect(self.open_game_path)
         header.addWidget(self.game_path_button, alignment=Qt.AlignmentFlag.AlignVCenter)
+        self.update_button = button("检查更新", "quiet")
+        header.addWidget(self.update_button, alignment=Qt.AlignmentFlag.AlignVCenter)
         page.addLayout(header)
 
         body = QSplitter(Qt.Orientation.Horizontal)
