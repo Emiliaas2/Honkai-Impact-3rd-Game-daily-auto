@@ -461,6 +461,36 @@ class WindowTests(unittest.TestCase):
             self.assertIn("舰团委托回收", w.stage.text())
             self.assertFalse(w.resume_button.isEnabled())
 
+    def test_focus_only_changes_button_edge_after_menu_click_or_tab(self):
+        from PySide6.QtCore import Qt, QTimer
+        from PySide6.QtTest import QTest
+        from bh3.desktop.qt_theme import apply_theme
+
+        w = self.window
+        w.show()
+        w.activateWindow()
+        for theme in ("light", "dark"):
+            apply_theme(self.app, theme)
+            self.app.processEvents()
+            for control in (w.history_menu, w.run_button, w.debug_button):
+                with self.subTest(theme=theme, control=control.text()):
+                    w.clear.setFocus()
+                    before = control.grab().toImage()
+                    if control is w.history_menu:
+                        QTimer.singleShot(30, control.menu().close)
+                        QTest.mouseClick(control, Qt.MouseButton.LeftButton)
+                        w.activateWindow()
+                    else:
+                        control.setFocus(Qt.FocusReason.TabFocusReason)
+                    self.app.processEvents()
+                    self.assertTrue(control.hasFocus())
+                    focused = control.grab().toImage()
+                    self.assertNotEqual(before, focused)
+                    # 跳过外侧圆角，文字与下拉箭头所在区域不应多出矩形。
+                    margin = round(4 * focused.devicePixelRatio())
+                    inner = focused.rect().adjusted(margin, margin, -margin, -margin)
+                    self.assertEqual(before.copy(inner), focused.copy(inner))
+
     def test_long_paths_overlay_and_keyboard(self):
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest

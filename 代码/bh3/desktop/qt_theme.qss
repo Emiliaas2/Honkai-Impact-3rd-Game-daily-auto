@@ -201,9 +201,6 @@ QPushButton:hover {
 QPushButton:pressed {
     background: $button_pressed;
 }
-QPushButton:focus, QCheckBox:focus, QSpinBox:focus {
-    outline: 1px solid $accent;
-}
 QPushButton[role="primary"] {
     background: $accent;
     border-color: $accent;
@@ -253,7 +250,6 @@ QPushButton#themeToggle:pressed {
 }
 QPushButton#themeToggle:focus {
     border-color: $accent;
-    outline: none;
 }
 QLabel#screen {
     background: $group;
@@ -309,8 +305,15 @@ QPlainTextEdit#resultDetail {
     selection-background-color: $accent;
     selection-color: $on_accent;
 }
+/* 焦点沿用控件的圆角边框或背景，避免在文字周围再画一层方框。 */
+QPushButton:focus, QCheckBox:focus, QSpinBox:focus {
+    outline: none;
+}
 QPlainTextEdit#resultDetail:focus, QPlainTextEdit#log:focus, QPushButton:enabled:focus {
     border: 1px solid $accent;
+}
+QPushButton[role="primary"]:enabled:focus {
+    border-color: $title;
 }
 QCheckBox:focus {
     color: $accent_text;
